@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>based-pad-beta-v2.17</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+    <link rel="stylesheet" data-name="vs/editor/editor.main" href="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs/editor/editor.main.min.css">
+</head>
+<body class="dark">
+
+    <!-- ГЛАВНОЕ МЕНЮ -->
+    <div id="main-menu" class="view active">
+        <div class="menu-title">based-pad <span>beta-v2.17</span></div>
+        <div class="menu-cards">
+            <div class="menu-card" id="menu-btn-workspace">
+                <div class="menu-icon">📝</div>
+                <h3 data-i18n="menu_workspace">Режим программирования</h3>
+                <p data-i18n="menu_workspace_desc">Пиши код, подключай хабы и смотри телеметрию.</p>
+            </div>
+            <div class="menu-card" id="menu-btn-race">
+                <div class="menu-icon">🏁</div>
+                <h3 data-i18n="menu_race">Режим гонки</h3>
+                <p data-i18n="menu_race_desc">Запусти заезд, запиши лог и проанализируй результаты.</p>
+            </div>
+            <div class="menu-card" id="menu-btn-client" style="border-color: var(--color-green);">
+                <div class="menu-icon">📦</div>
+                <h3 data-i18n="menu_client">Режим клиента</h3>
+                <p data-i18n="menu_client_desc">Загрузи готовый .mpy файл и запусти его на хабе.</p>
+            </div>
+            <!-- КУБИК РУБИКА -->
+            <div class="menu-card" id="menu-btn-cube" style="border-color: var(--color-purple);">
+                <div class="menu-icon">🧩</div>
+                <h3 data-i18n="menu_cube">Кубик Рубика</h3>
+                <p data-i18n="menu_cube_desc">Генератор решений для робота-сборщика.</p>
+            </div>
+            <!-- РЕЖИМ ОНЛАЙН -->
+            <div class="menu-card" id="menu-btn-online" style="border-color: var(--color-blue);">
+                <div class="menu-icon">🌐</div>
+                <h3 data-i18n="menu_online">Режим онлайн</h3>
+                <p data-i18n="menu_online_desc">Подключись к серверу и управляй кодом удалённо.</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- РАБОЧАЯ ОБЛАСТЬ (Программирование) -->
+    <div id="workspace-view" class="view">
+        <div id="topbar">
+            <div class="topbar-group">
+                <button id="btn-back-menu" class="tb-btn" title="Main Menu">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
+                </button>
+                <button id="btn-settings" class="tb-btn" title="Settings">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+                </button>
+                <button id="btn-open-firmware" class="tb-btn" title="Firmware Manager" style="color: var(--color-orange, #f59e0b);">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2" ry="2"></rect><rect x="9" y="9" width="6" height="6"></rect><line x1="9" y1="1" x2="9" y2="4"></line><line x1="15" y1="1" x2="15" y2="4"></line><line x1="9" y1="20" x2="9" y2="23"></line><line x1="15" y1="20" x2="15" y2="23"></line><line x1="20" y1="9" x2="23" y2="9"></line><line x1="20" y1="14" x2="23" y2="14"></line><line x1="1" y1="9" x2="4" y2="9"></line><line x1="1" y1="14" x2="4" y2="14"></line></svg>
+                </button>
+            </div>
+            <div class="topbar-group" style="margin-left: 15px;">
+                <button id="btn-bluetooth" class="tb-btn blue" title="Bluetooth Connect">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6.5 6.5 17.5 17.5 12 23 12 1 17.5 6.5 6.5 17.5"></polyline></svg>
+                </button>
+            </div>
+            <div class="topbar-group" style="margin-left: 20px;">
+                <button id="btn-run" class="tb-btn" disabled title="Run Program">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                </button>
+                <button id="btn-stop" class="tb-btn" disabled title="Stop Program">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12"/></svg>
+                </button>
+                <button id="btn-telemetry" class="tb-btn" title="Telemetry Dashboard" style="margin-left: 10px;">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M18.7 8l-5.1 5.2-2.8-2.7L7 14.3"/></svg>
+                </button>
+            </div>
+            <div class="spacer"></div>
+        </div>
+
+        <div id="main-area">
+            <div id="sidebar">
+                <div class="sidebar-header">
+                    <button id="btn-new-side" class="icon-btn" title="New File">📄</button>
+                    <button id="btn-import" class="icon-btn" title="Import">📥</button>
+                    <button id="btn-export" class="icon-btn" title="Export .py">💾</button>
+                    <button id="btn-export-mpy" class="icon-btn" title="Export .mpy" style="color: var(--color-orange, #f59e0b);">📦</button>
+                </div>
+                <div id="file-list"></div>
+            </div>
+            <div id="editor-area">
+                <div id="tabs"></div>
+                <div id="editor-container"></div>
+            </div>
+        </div>
+
+        <div id="telemetry-view" style="display: none;">
+            <div class="dash-grid">
+                <div class="dash-card">
+                    <div class="dash-header"><span data-i18n="dash_dashboard">Панель</span><span class="dash-badge" data-i18n="dash_realtime">Реальное время</span></div>
+                    <div class="chart-container">
+                        <svg viewBox="0 0 200 80" class="line-chart">
+                            <path d="M0,60 Q30,10 60,50 T120,30 T200,60" fill="none" stroke="var(--color-purple)" stroke-width="2"/>
+                            <path d="M0,60 Q30,10 60,50 T120,30 T200,60 V80 H0 Z" fill="url(#gradPurple)" opacity="0.3"/>
+                            <defs><linearGradient id="gradPurple" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--color-purple)"/><stop offset="100%" stop-color="transparent"/></linearGradient></defs>
+                        </svg>
+                    </div>
+                </div>
+                <div class="dash-card">
+                    <div class="dash-header"><span data-i18n="dash_data">Данные</span><span class="dash-badge" data-i18n="dash_live">Онлайн</span></div>
+                    <div class="chart-container flex-row">
+                        <div class="bars">
+                            <div class="bar" style="height: 40%"></div><div class="bar" style="height: 70%"></div>
+                            <div class="bar" style="height: 30%"></div><div class="bar" style="height: 90%"></div>
+                            <div class="bar" style="height: 50%"></div><div class="bar" style="height: 60%"></div>
+                        </div>
+                        <div class="circle-stat">
+                            <div class="circle-val" id="tel-speed">NO DATA</div>
+                            <div class="circle-label" data-i18n="dash_speed">Скорость</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="dash-card">
+                    <div class="dash-header"><span data-i18n="dash_keyperf">Ключевые метрики</span></div>
+                    <div class="perf-row">
+                        <div class="perf-circle"><span id="tel-voltage">NO DATA</span></div>
+                        <div class="perf-bars">
+                            <div class="p-bar"><div class="p-fill" style="width: 80%"></div></div>
+                            <div class="p-bar"><div class="p-fill" style="width: 60%"></div></div>
+                            <div class="p-bar"><div class="p-fill" style="width: 40%"></div></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="dash-card span-2">
+                    <div class="dash-header"><span data-i18n="dash_overview">Обзор (Ток мотора)</span></div>
+                    <div class="chart-container" style="height: 120px;">
+                         <svg viewBox="0 0 400 100" class="line-chart" preserveAspectRatio="none">
+                            <path d="M0,80 C50,20 100,90 150,40 C200,10 250,70 300,30 C350,0 400,50 400,50" fill="none" stroke="var(--color-purple)" stroke-width="2"/>
+                            <path d="M0,80 C50,20 100,90 150,40 C200,10 250,70 300,30 C350,0 400,50 400,50 V100 H0 Z" fill="url(#gradPurple)" opacity="0.2"/>
+                        </svg>
+                    </div>
+                </div>
+                <div class="dash-card">
+                    <div class="dash-header"><span data-i18n="dash_activity">Активность</span></div>
+                    <div class="activity-grid">
+                        <div class="activity-dot active"></div><div class="activity-dot"></div>
+                        <div class="activity-dot"></div><div class="activity-dot active"></div>
+                        <div class="activity-dot"></div><div class="activity-dot"></div>
+                        <div class="activity-dot active"></div><div class="activity-dot"></div>
+                        <div class="activity-dot"></div><div class="activity-dot active"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="bottom-panel">
+            <div class="panel-header"><span data-i18n="terminal">Терминал</span></div>
+            <div id="console-output"></div>
+        </div>
+
+        <div id="statusbar">
+            <div id="status-text" data-i18n="not_connected">НЕ ПОДКЛЮЧЕН</div>
+            <div class="spacer"></div>
+            <button id="btn-toggle-console" class="status-btn">Терминал ⌃</button>
+        </div>
+    </div>
+
+    <!-- РЕЖИМ ГОНКИ -->
+    <div id="race-view" class="view">
+        <div class="race-header">
+            <button id="btn-back-menu-race" class="tb-btn" title="Main Menu">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
+            </button>
+            <h1 data-i18n="race_title">🏁 Режим гонки</h1>
+            <div class="spacer"></div>
+            <button id="btn-toggle-widgets" class="btn-outline" style="border-color: var(--color-purple); color: var(--color-purple);" data-i18n="race_widgets">⚙️ Виджеты</button>
+            <button id="btn-show-3d" class="btn-outline" style="border-color: var(--color-green); color: var(--color-green); margin-left: 10px;" data-i18n="race_3d_map">🌐 3D Карта</button>
+            <button id="btn-record" class="btn-primary" style="background: var(--color-green); color: #000; margin-left: 15px;" data-i18n="race_record_start">● Начать запись</button>
+            <button id="btn-save-log" class="btn-outline" style="margin-left: 10px;" disabled data-i18n="race_save_log">💾 Сохранить лог</button>
+        </div>
+
+        <div id="widgets-panel" class="widgets-panel" style="display: none;">
+            <label><input type="checkbox" id="toggle-horizon" checked> <span data-i18n="widget_horizon">🌐 Авиагоризонт</span></label>
+            <label><input type="checkbox" id="toggle-heatmap" checked> <span data-i18n="widget_heatmap">🕸️ Тепловая карта</span></label>
+            <label><input type="checkbox" id="toggle-odometry" checked> <span data-i18n="widget_odometry">🗺️ Карта маршрута</span></label>
+            <label><input type="checkbox" id="toggle-motors" checked> <span data-i18n="widget_motors">📊 Моторы (A, B, C, D)</span></label>
+        </div>
+
+        <div class="race-dashboard">
+            <div class="race-big-stat">
+                <div class="race-val" id="race-speed">0</div>
+                <div class="race-label" data-i18n="race_speed_label">SPEED (mm/s)</div>
+            </div>
+            <div class="race-big-stat">
+                <div class="race-val" id="race-voltage">0.0</div>
+                <div class="race-label" data-i18n="race_voltage_label">VOLTAGE (V)</div>
+            </div>
+            <div class="race-big-stat">
+                <div class="race-val" id="race-current">0</div>
+                <div class="race-label" data-i18n="race_current_label">CURRENT (mA)</div>
+            </div>
+            <div class="race-big-stat battery-stat">
+                <div class="race-val" id="race-battery-time">--</div>
+                <div class="race-label" data-i18n="race_battery_label">BATTERY LEFT (MIN)</div>
+            </div>
+        </div>
+
+        <div class="widgets-grid">
+            <div class="widget-card" id="widget-horizon">
+                <div class="dash-header" data-i18n="widget_attitude">🌐 Attitude (3D)</div>
+                <div class="scene">
+                    <div class="cube" id="3d-cube">
+                        <div class="cube__face front" data-i18n="cube_pitch">ТАНГАЖ</div>
+                        <div class="cube__face back" data-i18n="cube_roll">КРЕН</div>
+                        <div class="cube__face right"></div>
+                        <div class="cube__face left"></div>
+                        <div class="cube__face top"></div>
+                        <div class="cube__face bottom"></div>
+                    </div>
+                </div>
+                <div class="attitude-text"><span id="val-pitch">0°</span> / <span id="val-roll">0°</span></div>
+            </div>
+            <div class="widget-card" id="widget-heatmap">
+                <div class="dash-header" data-i18n="widget_stability">🕸️ Stability Map</div>
+                <div class="heatmap-container">
+                    <div class="heatmap-circle" id="heatmap-circle"></div>
+                </div>
+                <div class="attitude-text"><span data-i18n="widget_tilt_status">Tilt Status:</span> <span id="val-tilt-status" style="color: var(--color-green);" data-i18n="tilt_stable">Стабильно</span></div>
+            </div>
+            <div class="widget-card" id="widget-odometry">
+                <div class="dash-header" data-i18n="widget_odometry">🗺️ Odometry Map</div>
+                <canvas id="odo-canvas" width="250" height="150"></canvas>
+            </div>
+            <div class="widget-card span-2" id="widget-motors" style="grid-column: span 2;">
+                <div class="dash-header" data-i18n="widget_motors_telemetry">📊 Motor Telemetry (Load / Angle)</div>
+                <div class="motor-grid">
+                    <div class="motor-box"><span class="motor-port">A</span><span id="motor-a-load">0%</span><span id="motor-a-angle">0°</span></div>
+                    <div class="motor-box"><span class="motor-port">B</span><span id="motor-b-load">0%</span><span id="motor-b-angle">0°</span></div>
+                    <div class="motor-box"><span class="motor-port">C</span><span id="motor-c-load">0%</span><span id="motor-c-angle">0°</span></div>
+                    <div class="motor-box"><span class="motor-port">D</span><span id="motor-d-load">0%</span><span id="motor-d-angle">0°</span></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="race-graph-container">
+            <h3 data-i18n="race_log_title">Live Telemetry Log</h3>
+            <div id="race-log-list" class="race-log-list">
+                <div class="log-row log-header">
+                    <span data-i18n="race_col_time">Time</span><span data-i18n="race_col_speed">Speed</span><span data-i18n="race_col_volt">Voltage</span><span data-i18n="race_col_curr">Current</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- РЕЖИМ КЛИЕНТА -->
+    <div id="client-view" class="view">
+        <div id="topbar">
+            <div class="topbar-group">
+                <button id="btn-back-menu-client" class="tb-btn" title="Main Menu">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
+                </button>
+                <button id="btn-settings-client" class="tb-btn" title="Settings">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+                </button>
+            </div>
+            <div class="topbar-group" style="margin-left: 15px;">
+                <button id="btn-bluetooth-client" class="tb-btn blue" title="Bluetooth Connect">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6.5 6.5 17.5 17.5 12 23 12 1 17.5 6.5 6.5 17.5"></polyline></svg>
+                </button>
+            </div>
+            <div class="topbar-group" style="margin-left: 20px;">
+                <button id="btn-client-run" class="tb-btn" disabled title="Run Program">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                </button>
+                <button id="btn-client-telemetry" class="tb-btn" title="Telemetry Dashboard" style="margin-left: 10px;">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M18.7 8l-5.1 5.2-2.8-2.7L7 14.3"/></svg>
+                </button>
+            </div>
+            <div class="spacer"></div>
+        </div>
+
+        <div class="client-content">
+            <div class="client-loader" id="client-loader-panel">
+                <div class="client-icon">📦</div>
+                <h2 data-i18n="client_load_title">Загрузка программы</h2>
+                <p data-i18n="client_load_desc">Выберите зашифрованный файл .mpy, который вам прислали.</p>
+                <button id="btn-load-mpy" class="btn-primary" style="margin-top: 15px; font-size: 16px; padding: 12px 24px;" data-i18n="client_btn_load">📂 Выбрать .mpy файл</button>
+                <div id="mpy-file-info" style="margin-top: 20px; display: none;">
+                    <div class="device-item" style="cursor: default; border-color: var(--color-green); background: rgba(16, 185, 129, 0.1);">
+                        <span id="mpy-filename">program.mpy</span>
+                        <span style="color: var(--color-green); font-weight: bold;" data-i18n="client_ready">✓ Готов</span>
+                    </div>
+                </div>
+            </div>
+            <div class="client-telemetry" id="client-telemetry-panel" style="display: none;">
+                <div class="dash-card" style="width: 100%;">
+                    <div class="dash-header"><span data-i18n="dash_dashboard">Панель</span><span class="dash-badge" style="background: rgba(0,243,255,0.2); color: var(--color-blue);">Online</span></div>
+                    <div class="chart-container flex-row" style="justify-content: space-around; padding: 20px 0;">
+                        <div class="circle-stat"><div class="circle-val" id="client-tel-speed">0</div><div class="circle-label" data-i18n="dash_speed">Скорость</div></div>
+                        <div class="circle-stat"><div class="circle-val" id="client-tel-volt" style="color: var(--color-green);">0.0</div><div class="circle-label" data-i18n="race_voltage">VOLTAGE (V)</div></div>
+                        <div class="circle-stat"><div class="circle-val" id="client-tel-curr" style="color: var(--color-purple);">0</div><div class="circle-label" data-i18n="race_current">CURRENT (mA)</div></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div id="statusbar">
+            <div id="client-status-text" data-i18n="not_connected">НЕ ПОДКЛЮЧЕН</div>
+        </div>
+    </div>
+
+    <!-- РЕЖИМ ОНЛАЙН -->
+    <div id="online-view" class="view">
+        <div id="topbar">
+            <div class="topbar-group">
+                <button id="btn-back-menu-online" class="tb-btn" title="Main Menu">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 15 15 22"></polyline></svg>
+                </button>
+                <button id="btn-online-settings" class="tb-btn" title="Settings">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+                </button>
+            </div>
+            <div class="spacer"></div>
+            <div id="online-status" style="color: var(--text-dim); font-size: 13px;">Не подключен</div>
+        </div>
+
+        <!-- Экран авторизации -->
+        <div id="online-login-panel" class="online-panel">
+            <div class="online-icon">🌐</div>
+            <h2 data-i18n="online_login_title">Режим онлайн</h2>
+            <p data-i18n="online_login_desc">Введите ваш ID клиента и пароль для подключения к серверу.</p>
+            <div class="online-form">
+                <input type="text" id="online-client-id" placeholder="ID клиента (например: client_001)" style="width: 100%; padding: 12px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-main); color: white; font-family: var(--font-mono); margin-bottom: 10px;">
+                <input type="password" id="online-password" placeholder="Пароль" style="width: 100%; padding: 12px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-main); color: white; font-family: var(--font-mono); margin-bottom: 15px;">
+                <button id="btn-online-login" class="btn-primary" style="width: 100%; font-size: 16px; padding: 12px;" data-i18n="online_login_btn">Войти</button>
+            </div>
+        </div>
+
+        <!-- Панель клиента -->
+        <div id="online-client-panel" class="online-panel" style="display: none;">
+            <div class="online-header">
+                <div>
+                    <h2 id="online-client-name">Клиент</h2>
+                    <p id="online-client-version" style="color: var(--text-dim); font-size: 13px;">Версия: не определена</p>
+                </div>
+                <button id="btn-online-disconnect" class="btn-outline" style="border-color: var(--color-red); color: var(--color-red);" data-i18n="online_disconnect">Выйти</button>
+            </div>
+            
+            <div class="online-actions">
+                <button id="btn-online-refresh" class="btn-primary" style="background: var(--color-blue); color: white;" data-i18n="online_refresh">🔄 Обновить код</button>
+                <button id="btn-online-run" class="btn-primary" style="background: var(--color-green); color: black;" data-i18n="online_run">▶ Запустить на хабе</button>
+            </div>
+
+            <div id="online-info" style="margin-top: 20px; padding: 15px; background: var(--bg-main); border-radius: 8px; border: 1px solid var(--border-color);">
+                <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
+                    <span style="color: var(--text-dim);">Статус:</span>
+                    <span id="online-status-text" style="color: var(--color-green);">Подключено</span>
+                </div>
+                <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
+                    <span style="color: var(--text-dim);">Последнее обновление:</span>
+                    <span id="online-last-update">—</span>
+                </div>
+                <div style="display: flex; justify-content: space-between;">
+                    <span style="color: var(--text-dim);">Хаб:</span>
+                    <span id="online-hub-status" style="color: var(--color-red);" data-i18n="not_connected">НЕ ПОДКЛЮЧЕН</span>
+                </div>
+            </div>
+
+            <div id="online-console" style="margin-top: 20px; padding: 15px; background: var(--bg-main); border-radius: 8px; border: 1px solid var(--border-color); max-height: 200px; overflow-y: auto;">
+                <div style="color: var(--text-dim); font-size: 12px; margin-bottom: 10px;">Журнал действий:</div>
+                <div id="online-log" style="font-family: var(--font-mono); font-size: 12px; color: var(--text-main);"></div>
+            </div>
+        </div>
+
+        <div id="statusbar">
+            <div id="online-statusbar-text" data-i18n="not_connected">НЕ ПОДКЛЮЧЕН</div>
+        </div>
+    </div>
+
+    <!-- РЕЖИМ КУБИКА РУБИКА -->
+    <div id="cube-view" class="view">
+        <div id="topbar">
+            <div class="topbar-group">
+                <button id="btn-back-menu-cube" class="tb-btn" title="Main Menu">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
+                </button>
+            </div>
+            <div class="spacer"></div>
+            <button id="btn-cube-solve" class="btn-primary" style="background: var(--color-purple); color: #fff;" data-i18n="cube_solve">🧠 Решить</button>
+        </div>
+
+        <div id="cube-content" style="display: flex; flex: 1; overflow: hidden;">
+            <div id="cube-3d-container" style="flex: 1; position: relative; background: radial-gradient(circle at center, var(--bg-sidebar), var(--bg-main));">
+                <!-- 3D кубик будет тут -->
+            </div>
+            <div id="cube-sidebar" style="width: 350px; background: var(--bg-sidebar); border-left: 1px solid var(--border-color); padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 20px;">
+                <div class="cube-stat-card">
+                    <div class="cube-stat-label" data-i18n="cube_input_label">Введите скрамбл (ваш кубик)</div>
+                    <input type="text" id="cube-input" placeholder="R U R' U'" style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-main); color: white; font-family: var(--font-mono);">
+                </div>
+                <div class="cube-stat-card">
+                    <div class="cube-stat-label" data-i18n="cube_moves_label">Минимальное число ходов до сборки</div>
+                    <div id="cube-moves-count" class="cube-stat-value" style="font-size: 32px; font-weight: bold; color: var(--color-green);">—</div>
+                </div>
+                <div class="cube-stat-card">
+                    <div class="cube-stat-label" data-i18n="cube_solution_label">Решение для робота (Kociemba)</div>
+                    <div id="cube-solution-text" class="cube-stat-value" style="font-family: var(--font-mono); font-size: 14px; word-break: break-all; color: var(--color-blue);">—</div>
+                </div>
+                <button id="btn-cube-copy" class="btn-outline" style="width: 100%;" data-i18n="cube_btn_copy">📋 Скопировать массив для Python</button>
+                <div class="cube-stat-card" style="border-color: var(--color-purple);">
+                    <div class="cube-stat-label" data-i18n="cube_tip_label">Совет</div>
+                    <div style="font-size: 12px; color: var(--text-dim); line-height: 1.5;">
+                        <span data-i18n="cube_tip_text">Введи скрамбл своего физического кубика. Нажми «Решить», скопируй массив и вставь его в код Pybricks, чтобы робот собрал кубик.</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- МОДАЛКИ -->
+    <div id="modal-3d-map" class="modal">
+        <div class="modal-content wide-modal" style="width: 800px; height: 600px; display: flex; flex-direction: column;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+                <h2 data-i18n="map_3d_title">🌐 3D Odometry Map</h2>
+                <button id="btn-close-3d-map" class="btn-cancel" data-i18n="cancel">Закрыть</button>
+            </div>
+            <canvas id="map-3d-canvas" width="750" height="500" style="background: #000; border: 1px solid var(--border-color); border-radius: 8px;"></canvas>
+        </div>
+    </div>
+
+    <div id="modal-settings" class="modal">
+        <div class="modal-content">
+            <h2 data-i18n="settings">Настройки</h2>
+            <div class="setting-row">
+                <label data-i18n="theme">Тема</label>
+                <select id="setting-theme" class="custom-select">
+                    <option value="dark" data-i18n="dark">Темная (Обычная)</option>
+                    <option value="egggga" data-i18n="egggga">egggga (Neon)</option>
+                    <option value="light" data-i18n="light">Светлая</option>
+                </select>
+            </div>
+            <div class="setting-row">
+                <label data-i18n="language">Язык</label>
+                <select id="setting-lang" class="custom-select">
+                    <option value="ru">Русский</option>
+                    <option value="en">English</option>
+                    <option value="es">Español</option>
+                    <option value="fr">Français</option>
+                    <option value="zh">中文</option>
+                </select>
+            </div>
+            <div class="modal-actions" style="margin-top: 25px;">
+                <button id="btn-close-settings" class="btn-primary" data-i18n="save_close">Сохранить</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- МОДАЛКА ВЫБОРА ТИПА ХАБА -->
+    <div id="modal-hub-type" class="modal">
+        <div class="modal-content wide-modal">
+            <h2 data-i18n="select_hub_type">Выберите тип хаба</h2>
+            <div class="hub-grid">
+                <div class="hub-card" data-hub="Move Hub">
+                    <div class="hub-icon" style="background: #e74c3c;">🚗</div>
+                    <span>Move Hub</span>
+                </div>
+                <div class="hub-card" data-hub="City Hub">
+                    <div class="hub-icon" style="background: #3498db;">🏙️</div>
+                    <span>City Hub</span>
+                </div>
+                <div class="hub-card" data-hub="Technic Hub">
+                    <div class="hub-icon" style="background: #f1c40f;">⚙️</div>
+                    <span>Technic Hub</span>
+                </div>
+                <div class="hub-card" data-hub="Inventor Hub">
+                    <div class="hub-icon" style="background: #9b59b6;">🤖</div>
+                    <span>Inventor Hub</span>
+                </div>
+                <div class="hub-card" data-hub="Prime Hub">
+                    <div class="hub-icon" style="background: #2ecc71;">🧱</div>
+                    <span>Prime Hub</span>
+                </div>
+                <div class="hub-card" data-hub="Essential Hub">
+                    <div class="hub-icon" style="background: #e67e22;">🎓</div>
+                    <span>Essential Hub</span>
+                </div>
+                <div class="hub-card ev3-card" data-hub="EV3">
+                    <div class="hub-icon" style="background: #95a5a6;">🧠</div>
+                    <span>EV3</span>
+                </div>
+            </div>
+            <div class="modal-actions">
+                <button id="btn-close-hub-type" class="btn-cancel" data-i18n="cancel">Отмена</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- МОДАЛКА BLUETOOTH СКАНИРОВАНИЯ -->
+    <div id="modal-bluetooth" class="modal">
+        <div class="modal-content">
+            <h2 data-i18n="select_hub">Выберите хаб</h2>
+            <div id="scan-status" class="scan-status" data-i18n="scanning">Сканирование...</div>
+            <div id="scan-list"></div>
+            <div class="modal-actions">
+                <button id="btn-cancel-scan" class="btn-cancel" data-i18n="cancel">Отмена</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- МОДАЛКА НОВОГО ФАЙЛА -->
+    <div id="modal-new-file" class="modal">
+        <div class="modal-content">
+            <h2 data-i18n="new_file">Новый файл</h2>
+            <input type="text" id="new-file-name" placeholder="filename.py">
+            <div class="modal-actions">
+                <button id="btn-cancel-new" class="btn-cancel" data-i18n="cancel">Отмена</button>
+                <button id="btn-create-new" class="btn-primary" data-i18n="create">Создать</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- МОДАЛКА УПРАВЛЕНИЯ ПРОШИВКОЙ -->
+    <div id="modal-firmware" class="modal">
+        <div class="modal-content">
+            <h2 data-i18n="firmware_title">Управление прошивкой</h2>
+            <p style="font-size: 13px; color: var(--text-dim); margin-bottom: 15px;" data-i18n="firmware_desc">
+                Установите Pybricks или восстановите оригинальную прошивку LEGO. Убедитесь, что хаб подключен по USB.
+            </p>
+            <div class="setting-row" style="display: flex; flex-direction: column; gap: 10px;">
+                <button id="btn-flash-pybricks" class="btn-primary" style="width: 100%;" data-i18n="firmware_install">Установить Pybricks</button>
+                <button id="btn-backup-firmware" class="btn-outline" style="width: 100%;" data-i18n="firmware_backup">Сделать резервную копию</button>
+                <button id="btn-restore-firmware" class="btn-outline" style="width: 100%; border-color: var(--color-red); color: var(--color-red);" data-i18n="firmware_restore">Восстановить LEGO прошивку</button>
+            </div>
+            <div class="modal-actions" style="margin-top: 20px;">
+                <button id="btn-close-firmware" class="btn-cancel" data-i18n="cancel">Закрыть</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs/loader.min.js"></script>
+    <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
