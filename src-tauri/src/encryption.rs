@@ -1,7 +1,6 @@
 use aes_gcm::{Aes256Gcm, KeyInit, aead::Aead, Key};
 use aes_gcm::aead::OsRng;
-use hex;
-use base64;
+use base64::Engine;
 use sha2::{Sha256, Digest};
 use std::sync::Mutex;
 use rand::RngCore;
@@ -42,7 +41,7 @@ pub fn encrypt(plaintext: &str) -> Result<String, String> {
             let mut data = Vec::new();
             data.extend_from_slice(&nonce);
             data.extend_from_slice(&ciphertext);
-            Ok(base64::encode(&data))
+            Ok(base64::engine::general_purpose::STANDARD.encode(&data))
         }
         Err(e) => Err(format!("Ошибка шифрования: {}", e))
     }
@@ -54,7 +53,7 @@ pub fn decrypt(encrypted: &str) -> Result<String, String> {
     let cipher = key_store.as_ref()
         .ok_or("Шифрование не инициализировано")?;
     
-    let data = base64::decode(encrypted)
+    let data = base64::engine::general_purpose::STANDARD.decode(encrypted)
         .map_err(|e| format!("Ошибка декодирования: {}", e))?;
     
     if data.len() < 12 {
@@ -73,7 +72,8 @@ pub fn decrypt(encrypted: &str) -> Result<String, String> {
     }
 }
 
-// Генерация случайного nonce (для безопасности)
+// Генерация случайного nonce (для безопасности, пока не используется)
+#[allow(dead_code)]
 pub fn generate_nonce() -> [u8; 12] {
     let mut nonce = [0u8; 12];
     OsRng.fill_bytes(&mut nonce);

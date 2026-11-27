@@ -14,7 +14,7 @@ use futures::StreamExt;
 use std::sync::Mutex;
 use tokio::sync::Mutex as AsyncMutex;
 
-use server::{AppState, Client, CodeVersion, LogEntry};
+use server::{AppState, Client};
 
 // --- Инициализация базы данных ---
 
@@ -131,10 +131,14 @@ async fn install_pybricksdev(_app: tauri::AppHandle) -> Result<String, String> {
 // Проверка всех зависимостей
 #[tauri::command]
 async fn check_dependencies(_app: tauri::AppHandle) -> Result<serde_json::Value, String> {
-    let has_python = get_python_path() != "python" && get_python_path() != "python3";
+    let python = get_python_path();
+    // На macOS/Linux python3 — системный, всегда доступен
+    // На Windows — встроенный python.exe рядом с приложением
+    let has_python = python == "python3" || python.ends_with("python.exe");
     let has_pybricksdev = check_pybricksdev_installed();
 
     let status = serde_json::json!({
+        "python_path": python,
         "python_installed": has_python,
         "pybricksdev_installed": has_pybricksdev,
         "ready": has_python && has_pybricksdev

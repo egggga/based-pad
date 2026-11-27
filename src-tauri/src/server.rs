@@ -7,7 +7,6 @@ use axum::{
 use bcrypt::{hash, verify, DEFAULT_COST};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
-use tokio::sync::Mutex as AsyncMutex;
 
 use crate::encryption;
 
@@ -46,6 +45,7 @@ pub struct LogEntry {
 pub struct AppState {
     pub clients: Arc<Mutex<Vec<Client>>>,
     pub code_versions: Arc<Mutex<Vec<CodeVersion>>>,
+    #[allow(dead_code)]
     pub logs: Arc<Mutex<Vec<LogEntry>>>,
 }
 
@@ -105,6 +105,7 @@ fn generate_token(client_id: &str) -> String {
     format!("{}:{}", client_id, random_part)
 }
 
+#[allow(dead_code)]
 fn verify_token(token: &str) -> Option<String> {
     let parts: Vec<&str> = token.split(':').collect();
     if parts.len() != 2 {

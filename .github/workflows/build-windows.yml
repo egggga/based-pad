@@ -1,49 +1,42 @@
-name: Build Tauri App (Windows)
+name: Build Windows
 
 on:
   push:
-    branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 
 jobs:
-  build:
+  build-windows:
     runs-on: windows-latest
-
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 20
 
-      - name: Install Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - name: Create portable Python with pybricksdev
+      - name: Create portable Python
         run: |
-          # Create venv
+          # Create portable Python venv
           python -m venv src-tauri/python/portable
-          # Install pybricksdev
-          src-tauri/python/portable/Scripts/pip install pybricksdev
-          # Copy to python folder
-          Remove-Item src-tauri/python/python -Recurse -Force -ErrorAction SilentlyContinue
-          Copy-Item src-tauri/python/portable src-tauri/python/python -Recurse
-          Remove-Item src-tauri/python/portable -Recurse
+          # Rename to match Tauri config (python/python.exe)
+          Rename-Item src-tauri/python/portable src-tauri/python/python
+          # Remove .gitkeep
+          Remove-Item src-tauri/python/.gitkeep -ErrorAction SilentlyContinue
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
 
-      - name: Install frontend dependencies
+      - name: Install dependencies
         run: npm ci
 
       - name: Build Tauri app
         run: npm run tauri build
 
-      - name: Upload Windows artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: based-pad-windows
           path: |
