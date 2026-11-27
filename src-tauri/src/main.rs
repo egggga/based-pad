@@ -40,19 +40,17 @@ fn init_database(state: &AppState) {
 
 // --- Кроссплатформенный запуск pybricksdev ---
 
-// Получение пути к встроенному Python
+// Получение пути к Python (встроенный на Windows, системный на macOS/Linux)
 fn get_python_path() -> String {
     #[cfg(windows)]
     {
-        // Путь к встроенному Python в приложении
         std::env::current_exe()
             .ok()
             .and_then(|exe| exe.parent().map(|p| p.to_path_buf()))
             .and_then(|app_dir| {
-                // Проверяем, есть ли папка python рядом с exe
-                let python_dir = app_dir.join("python");
-                if python_dir.exists() {
-                    Some(python_dir.join("python.exe").to_string_lossy().to_string())
+                let python_exe = app_dir.join("python").join("python.exe");
+                if python_exe.exists() {
+                    Some(python_exe.to_string_lossy().to_string())
                 } else {
                     None
                 }
@@ -65,36 +63,35 @@ fn get_python_path() -> String {
     }
 }
 
-// Получение пути к pybricksdev
-fn get_pybricksdev_path() -> String {
-    #[cfg(windows)]
-    {
-        std::env::current_exe()
-            .ok()
-            .and_then(|exe| exe.parent().map(|p| p.to_path_buf()))
-            .and_then(|app_dir| {
-                // Проверяем, есть ли pybricksdev в папке приложения
-                let pybricksdev_dir = app_dir.join("pybricksdev");
-                if pybricksdev_dir.exists() {
-                    Some(pybricksdev_dir.join("pybricksdev.exe").to_string_lossy().to_string())
-                } else {
-                    None
-                }
-            })
-            .unwrap_or_else(|| "pybricksdev".to_string())
-    }
-    #[cfg(not(windows))]
-    {
-        "pybricksdev".to_string()
-    }
+// Получение пути к pybricksdev package (для PYTHONPATH)
+fn get_pybricksdev_path() -> Option<String> {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|p| p.to_path_buf()))
+        .and_then(|app_dir| {
+            let pybricksdev_dir = app_dir.join("pybricksdev");
+            if pybricksdev_dir.exists() {
+                Some(pybricksdev_dir.to_string_lossy().to_string())
+            } else {
+                None
+            }
+        })
 }
 
 // Проверка, установлен ли pybricksdev
 fn check_pybricksdev_installed() -> bool {
-    let pybricksdev_path = get_pybricksdev_path();
-    let output = Command::new(&pybricksdev_path)
-        .args(&["--version"])
-        .output();
+    let python = get_python_path();
+    let pybricksdev = match get_pybricksdev_path() {
+        Some(p) => p,
+        None => return false,
+    };
+
+    let mut cmd = Command::new(&python);
+    cmd.args(&["-m", "pybricksdev", "--version"])
+       .env("PYTHONPATH", &pybricksdev)
+       .current_dir(&pybricksdev);
+
+    let output = cmd.output();
     match output {
         Ok(out) => out.status.success(),
         Err(_) => false,
@@ -103,18 +100,22 @@ fn check_pybricksdev_installed() -> bool {
 
 // Установка pybricksdev через pip (если встроенный Python есть)
 #[tauri::command]
-async fn install_pybricksdev(app: tauri::AppHandle) -> Result<String, String> {
-    let python_path = get_python_path();
-    
+async fn install_pybricksdev(_app: tauri::AppHandle) -> Result<String, String> {
+    let python = get_python_path();
+    let pybricksdev = get_pybricksdev_path().ok_or("pybricksdev не найден во встроенных ресурсах")?;
+
     #[cfg(windows)]
     let output = Command::new("cmd")
-        .args(&["/c", &format!("\"{}\" -m pip install pybricksdev", python_path)])
-        .output();
-    #[cfg(not(windows))]
-    let output = Command::new("sh")
-        .args(&["-c", &format!("\"{}\" -m pip install pybricksdev", python_path)])
+        .args(&["/c", &format!("\"{}\" -m pip install pybricksdev", python)])
+        .current_dir(&pybricksdev)
         .output();
     
+    #[cfg(not(windows))]
+    let output = Command::new("sh")
+        .args(&["-c", &format!("\"{}\" -m pip install pybricksdev", python)])
+        .current_dir(&pybricksdev)
+        .output();
+
     match output {
         Ok(out) => {
             if out.status.success() {
@@ -130,32 +131,31 @@ async fn install_pybricksdev(app: tauri::AppHandle) -> Result<String, String> {
 // Проверка всех зависимостей
 #[tauri::command]
 async fn check_dependencies(_app: tauri::AppHandle) -> Result<serde_json::Value, String> {
-    let has_python = !get_python_path().is_empty();
+    let has_python = get_python_path() != "python" && get_python_path() != "python3";
     let has_pybricksdev = check_pybricksdev_installed();
-    
+
     let status = serde_json::json!({
         "python_installed": has_python,
         "pybricksdev_installed": has_pybricksdev,
         "ready": has_python && has_pybricksdev
     });
-    
+
     Ok(status)
 }
 
 fn run_pybricksdev(args: &[&str]) -> std::io::Result<std::process::Output> {
-    let pybricksdev_path = get_pybricksdev_path();
-    
-    #[cfg(windows)]
-    {
-        let mut cmd_args: Vec<&str> = vec!["/c"];
-        cmd_args.push(&pybricksdev_path);
-        cmd_args.extend_from_slice(args);
-        Command::new("cmd").args(&cmd_args).output()
-    }
-    #[cfg(not(windows))]
-    {
-        Command::new(&pybricksdev_path).args(args).output()
-    }
+    let python = get_python_path();
+    let pybricksdev = get_pybricksdev_path().ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::NotFound, "pybricksdev не найден")
+    })?;
+
+    let mut cmd = Command::new(&python);
+    cmd.args(&["-m", "pybricksdev"])
+       .args(args)
+       .env("PYTHONPATH", &pybricksdev)
+       .current_dir(&pybricksdev);
+
+    cmd.output()
 }
 
 // --- Глобальное состояние телеметрии ---
@@ -209,23 +209,18 @@ async fn compile_and_save_mpy(app: tauri::AppHandle, code: String, default_name:
     fs::create_dir_all(&tmp_dir).map_err(|e| format!("Ошибка создания temp dir: {}", e))?;
     
     let py_path = tmp_dir.join("main.py");
-    let mpy_path = tmp_dir.join("main.mpy");
-    
     fs::write(&py_path, &code).map_err(|e| format!("Ошибка записи кода: {}", e))?;
     
-    // Компилируем: pybricksdev compile --bin main.py > main.mpy
-    let py_display = py_path.display();
-    let mpy_display = mpy_path.display();
+    // Компилируем: pybricksdev compile --bin main.py (stdout = main.mpy)
+    let py_str = py_path.to_string_lossy().to_string();
     
-    #[cfg(windows)]
-    let output = Command::new("cmd")
-        .args(&["/c", &format!("pybricksdev compile --bin \"{}\" > \"{}\"", py_display, mpy_display)])
-        .output()
-        .map_err(|e| format!("pybricksdev not found: {}", e))?;
+    let python = get_python_path();
+    let pybricksdev = get_pybricksdev_path().ok_or("pybricksdev не найден")?;
     
-    #[cfg(not(windows))]
-    let output = Command::new("sh")
-        .args(&["-c", &format!("pybricksdev compile --bin '{}' > '{}'", py_display, mpy_display)])
+    let output = Command::new(&python)
+        .args(&["-m", "pybricksdev", "compile", "--bin", &py_str])
+        .env("PYTHONPATH", &pybricksdev)
+        .current_dir(&pybricksdev)
         .output()
         .map_err(|e| format!("pybricksdev not found: {}", e))?;
     
@@ -233,7 +228,7 @@ async fn compile_and_save_mpy(app: tauri::AppHandle, code: String, default_name:
         return Err(String::from_utf8_lossy(&output.stderr).to_string());
     }
     
-    let mpy_content = fs::read(&mpy_path).map_err(|e| format!("Ошибка чтения main.mpy: {}", e))?;
+    let mpy_content = output.stdout;
     
     let app_clone = app.clone();
     let default_name_clone = default_name.clone();

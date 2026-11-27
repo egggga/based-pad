@@ -17,6 +17,22 @@ jobs:
         with:
           node-version: 20
 
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Create portable Python with pybricksdev
+        run: |
+          # Create venv
+          python -m venv src-tauri/python/portable
+          # Install pybricksdev
+          src-tauri/python/portable/Scripts/pip install pybricksdev
+          # Copy to python folder
+          Remove-Item src-tauri/python/python -Recurse -Force -ErrorAction SilentlyContinue
+          Copy-Item src-tauri/python/portable src-tauri/python/python -Recurse
+          Remove-Item src-tauri/python/portable -Recurse
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
