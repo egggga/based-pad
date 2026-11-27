@@ -24,17 +24,21 @@ jobs:
 
       - name: Create portable Python with pybricksdev
         run: |
-          # Remove old python folder
-          Remove-Item src-tauri/python -Recurse -Force -ErrorAction SilentlyContinue
+          # Create resources directory
+          New-Item -ItemType Directory -Path src-tauri/resources -Force | Out-Null
           
-          # Create venv in python folder
-          python -m venv src-tauri/python
+          # Create venv in resources/python
+          python -m venv src-tauri/resources/python
           
           # Install pybricksdev
-          src-tauri/python/Scripts/pip install pybricksdev
+          src-tauri/resources/python/Scripts/pip install pybricksdev
           
-          # Verify it works
-          src-tauri/python/Scripts/python.exe -m pybricksdev --version
+          # Copy pybricksdev package to resources
+          New-Item -ItemType Directory -Path src-tauri/resources/pybricksdev -Force | Out-Null
+          Copy-Item -Path src-tauri/pybricksdev/pybricksdev -Destination src-tauri/resources/pybricksdev -Recurse -Force
+          
+          # Verify
+          src-tauri/resources/python/Scripts/python.exe -m pybricksdev --version
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable

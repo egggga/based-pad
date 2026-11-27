@@ -48,15 +48,20 @@ fn get_python_path() -> String {
             .ok()
             .and_then(|exe| exe.parent().map(|p| p.to_path_buf()))
             .and_then(|app_dir| {
-                // Проверяем Scripts/python.exe (venv структура)
-                let scripts_python = app_dir.join("python").join("Scripts").join("python.exe");
-                if scripts_python.exists() {
-                    return Some(scripts_python.to_string_lossy().to_string());
+                // Проверяем resources/python/Scripts/python.exe (venv структура)
+                let resources_python = app_dir.join("resources").join("python").join("Scripts").join("python.exe");
+                if resources_python.exists() {
+                    return Some(resources_python.to_string_lossy().to_string());
                 }
-                // Проверяем python.exe (embeddable структура)
-                let python_exe = app_dir.join("python").join("python.exe");
-                if python_exe.exists() {
-                    return Some(python_exe.to_string_lossy().to_string());
+                // Проверяем resources/python/python.exe (embeddable структура)
+                let embeddable_python = app_dir.join("resources").join("python").join("python.exe");
+                if embeddable_python.exists() {
+                    return Some(embeddable_python.to_string_lossy().to_string());
+                }
+                // Fallback: python/python.exe (старая структура)
+                let old_python = app_dir.join("python").join("Scripts").join("python.exe");
+                if old_python.exists() {
+                    return Some(old_python.to_string_lossy().to_string());
                 }
                 None
             })
@@ -77,12 +82,17 @@ fn get_pybricksdev_path() -> Option<String> {
         .ok()
         .and_then(|exe| exe.parent().map(|p| p.to_path_buf()))
         .and_then(|app_dir| {
-            let pybricksdev_dir = app_dir.join("pybricksdev");
-            if pybricksdev_dir.exists() {
-                Some(pybricksdev_dir.to_string_lossy().to_string())
-            } else {
-                None
+            // Проверяем resources/pybricksdev
+            let resources_pybricksdev = app_dir.join("resources").join("pybricksdev");
+            if resources_pybricksdev.exists() {
+                return Some(resources_pybricksdev.to_string_lossy().to_string());
             }
+            // Fallback: pybricksdev (старая структура)
+            let old_pybricksdev = app_dir.join("pybricksdev");
+            if old_pybricksdev.exists() {
+                return Some(old_pybricksdev.to_string_lossy().to_string());
+            }
+            None
         })
 }
 
