@@ -24,14 +24,17 @@ jobs:
 
       - name: Create portable Python with pybricksdev
         run: |
-          # Remove old python folder (only .gitkeep)
-          Remove-Item src-tauri/python/.gitkeep -Force -ErrorAction SilentlyContinue
+          # Remove old python folder
+          Remove-Item src-tauri/python -Recurse -Force -ErrorAction SilentlyContinue
           
-          # Create venv directly in python folder
+          # Create venv in python folder
           python -m venv src-tauri/python
           
           # Install pybricksdev
           src-tauri/python/Scripts/pip install pybricksdev
+          
+          # Verify it works
+          src-tauri/python/Scripts/python.exe -m pybricksdev --version
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable

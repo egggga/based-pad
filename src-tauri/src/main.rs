@@ -1,4 +1,4 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// windows_subsystem removed to show errors in console on Windows
 
 mod server;
 mod encryption;
@@ -48,14 +48,22 @@ fn get_python_path() -> String {
             .ok()
             .and_then(|exe| exe.parent().map(|p| p.to_path_buf()))
             .and_then(|app_dir| {
+                // Проверяем Scripts/python.exe (venv структура)
+                let scripts_python = app_dir.join("python").join("Scripts").join("python.exe");
+                if scripts_python.exists() {
+                    return Some(scripts_python.to_string_lossy().to_string());
+                }
+                // Проверяем python.exe (embeddable структура)
                 let python_exe = app_dir.join("python").join("python.exe");
                 if python_exe.exists() {
-                    Some(python_exe.to_string_lossy().to_string())
-                } else {
-                    None
+                    return Some(python_exe.to_string_lossy().to_string());
                 }
+                None
             })
-            .unwrap_or_else(|| "python".to_string())
+            .unwrap_or_else(|| {
+                eprintln!("ERROR: Python not found in app directory!");
+                "python".to_string()
+            })
     }
     #[cfg(not(windows))]
     {
@@ -153,13 +161,23 @@ fn run_pybricksdev(args: &[&str]) -> std::io::Result<std::process::Output> {
         std::io::Error::new(std::io::ErrorKind::NotFound, "pybricksdev не найден")
     })?;
 
+    eprintln!("DEBUG: Running pybricksdev: python={}, args={:?}", python, args);
+    eprintln!("DEBUG: pybricksdev dir exists: {}", std::path::Path::new(&pybricksdev).exists());
+
     let mut cmd = Command::new(&python);
     cmd.args(&["-m", "pybricksdev"])
        .args(args)
        .env("PYTHONPATH", &pybricksdev)
        .current_dir(&pybricksdev);
 
-    cmd.output()
+    let output = cmd.output()?;
+    
+    if !output.status.success() {
+        eprintln!("DEBUG: pybricksdev stderr: {}", String::from_utf8_lossy(&output.stderr));
+        eprintln!("DEBUG: pybricksdev stdout: {}", String::from_utf8_lossy(&output.stdout));
+    }
+
+    Ok(output)
 }
 
 // --- Глобальное состояние телеметрии ---
@@ -417,6 +435,9 @@ async fn restore_firmware(app: tauri::AppHandle, path: String) -> Result<(), Str
 }
 
 fn main() {
+    eprintln!("DEBUG: Application starting...");
+    eprintln!("DEBUG: current_exe: {:?}", std::env::current_exe());
+    
     // Инициализируем состояние сервера
     let state = AppState {
         clients: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
