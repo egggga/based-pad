@@ -43,7 +43,7 @@ fn copy_dir_all(src: &std::path::Path, dst: std::path::PathBuf) -> std::io::Resu
         let entry = entry?;
         let ty = entry.file_type()?;
         if ty.is_dir() {
-            copy_dir_all(entry.path(), dst.join(entry.file_name()))?;
+            copy_dir_all(&entry.path(), dst.join(entry.file_name()))?;
         } else {
             std::fs::copy(entry.path(), dst.join(entry.file_name()))?;
         }
