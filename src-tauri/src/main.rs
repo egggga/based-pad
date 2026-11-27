@@ -5,8 +5,9 @@ mod encryption;
 
 use std::process::Command;
 use std::fs;
-use btleplug::api::{Central, Manager as _, ScanFilter, Peripheral as _, CharPropFlags};
-use btleplug::platform::Manager;
+use tauri::Manager;
+use btleplug::api::{Central, Manager as BtManager, ScanFilter, Peripheral as _, CharPropFlags};
+use btleplug::platform::Manager as BtPlatformManager;
 use std::time::Duration;
 use tokio::time::sleep;
 use tauri_plugin_dialog::DialogExt;
@@ -150,14 +151,22 @@ async fn install_pybricksdev(_app: tauri::AppHandle) -> Result<String, String> {
 #[tauri::command]
 async fn check_dependencies(_app: tauri::AppHandle) -> Result<serde_json::Value, String> {
     let python = get_python_path();
+    let pybricksdev_path = get_pybricksdev_path();
+    
     // На macOS/Linux python3 — системный, всегда доступен
     // На Windows — встроенный python.exe рядом с приложением
-    let has_python = python == "python3" || python.ends_with("python.exe");
+    let has_python = if cfg!(windows) {
+        python.ends_with("python.exe")
+    } else {
+        python == "python3"
+    };
+    
     let has_pybricksdev = check_pybricksdev_installed();
 
     let status = serde_json::json!({
         "python_path": python,
         "python_installed": has_python,
+        "pybricksdev_path": pybricksdev_path.unwrap_or_default(),
         "pybricksdev_installed": has_pybricksdev,
         "ready": has_python && has_pybricksdev
     });
@@ -246,14 +255,7 @@ async fn compile_and_save_mpy(app: tauri::AppHandle, code: String, default_name:
     // Компилируем: pybricksdev compile --bin main.py (stdout = main.mpy)
     let py_str = py_path.to_string_lossy().to_string();
     
-    let python = get_python_path();
-    let pybricksdev = get_pybricksdev_path().ok_or("pybricksdev не найден")?;
-    
-    let output = Command::new(&python)
-        .args(&["-m", "pybricksdev", "compile", "--bin", &py_str])
-        .env("PYTHONPATH", &pybricksdev)
-        .current_dir(&pybricksdev)
-        .output()
+    let output = run_pybricksdev(&["compile", "--bin", &py_str])
         .map_err(|e| format!("pybricksdev not found: {}", e))?;
     
     if !output.status.success() {
@@ -261,6 +263,10 @@ async fn compile_and_save_mpy(app: tauri::AppHandle, code: String, default_name:
     }
     
     let mpy_content = output.stdout;
+    
+    if mpy_content.is_empty() {
+        return Err("Результат компиляции пуст. Проверьте код.".to_string());
+    }
     
     let app_clone = app.clone();
     let default_name_clone = default_name.clone();
@@ -285,7 +291,7 @@ async fn compile_and_save_mpy(app: tauri::AppHandle, code: String, default_name:
 
 #[tauri::command]
 async fn scan_hubs() -> Result<Vec<String>, String> {
-    let manager = Manager::new().await.map_err(|e| e.to_string())?;
+    let manager = BtPlatformManager::new().await.map_err(|e| e.to_string())?;
     let adapters = manager.adapters().await.map_err(|e| e.to_string())?;
     if adapters.is_empty() { return Err("Bluetooth OFF".into()); }
     let central = &adapters[0]; central.start_scan(ScanFilter::default()).await.map_err(|e| e.to_string())?;
@@ -297,7 +303,7 @@ async fn scan_hubs() -> Result<Vec<String>, String> {
 
 #[tauri::command]
 async fn connect_telemetry(hub_name: String) -> Result<(), String> {
-    let manager = Manager::new().await.map_err(|e| e.to_string())?;
+    let manager = BtPlatformManager::new().await.map_err(|e| e.to_string())?;
     let adapters = manager.adapters().await.map_err(|e| e.to_string())?;
     if adapters.is_empty() { return Err("Bluetooth OFF".into()); }
 
@@ -480,6 +486,32 @@ fn main() {
             flash_pybricks_firmware, backup_firmware, restore_firmware,
             install_pybricksdev, check_dependencies
         ])
+        .setup(|app| {
+            eprintln!("DEBUG: Setup called");
+            let windows = app.webview_windows();
+            eprintln!("DEBUG: Windows: {:?}", windows.keys().collect::<Vec<_>>());
+            
+            for (name, window) in windows {
+                eprintln!("DEBUG: Showing window: {}", name);
+                window.show().unwrap();
+                window.set_focus().unwrap();
+                window.set_always_on_top(true).unwrap();
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            match event {
+                tauri::WindowEvent::CloseRequested { api, .. } => {
+                    eprintln!("DEBUG: Close requested");
+                    api.prevent_close();
+                    window.hide().unwrap();
+                }
+                tauri::WindowEvent::Focused(focused) => {
+                    eprintln!("DEBUG: Window focused: {}", focused);
+                }
+                _ => {}
+            }
+        })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

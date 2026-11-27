@@ -1,5 +1,4 @@
-use aes_gcm::{Aes256Gcm, KeyInit, aead::Aead, Key};
-use aes_gcm::aead::OsRng;
+use aes_gcm::{Aes256Gcm, KeyInit, aead::{Aead, OsRng}, Key, Nonce};
 use base64::Engine;
 use sha2::{Sha256, Digest};
 use std::sync::Mutex;
@@ -26,20 +25,21 @@ pub fn init_encryption(master_password: &str) {
     println!("Шифрование инициализировано");
 }
 
-// Шифрование текста
+// Шифрование текста с случайным nonce
 pub fn encrypt(plaintext: &str) -> Result<String, String> {
     let key_store = ENCRYPTION_KEY.lock().unwrap();
     let cipher = key_store.as_ref()
         .ok_or("Шифрование не инициализировано")?;
     
-    let nonce = aes_gcm::Nonce::default(); // Для простоты используем нулевой nonce
-    // В продакшене нужно генерировать случайный nonce для каждого шифрования!
+    // Генерируем случайный nonce для каждого шифрования
+    let mut nonce = Nonce::default();
+    OsRng.fill_bytes(&mut nonce);
     
     match cipher.encrypt(&nonce, plaintext.as_bytes()) {
         Ok(ciphertext) => {
             // Возвращаем nonce + ciphertext в base64
             let mut data = Vec::new();
-            data.extend_from_slice(&nonce);
+            data.extend_from_slice(nonce.as_ref());
             data.extend_from_slice(&ciphertext);
             Ok(base64::engine::general_purpose::STANDARD.encode(&data))
         }
@@ -60,7 +60,7 @@ pub fn decrypt(encrypted: &str) -> Result<String, String> {
         return Err("Неверный формат зашифрованных данных".to_string());
     }
     
-    let nonce = aes_gcm::Nonce::from_slice(&data[..12]);
+    let nonce = Nonce::from_slice(&data[..12]);
     let ciphertext = &data[12..];
     
     match cipher.decrypt(nonce, ciphertext) {
@@ -70,12 +70,4 @@ pub fn decrypt(encrypted: &str) -> Result<String, String> {
         }
         Err(e) => Err(format!("Ошибка дешифрования: {}", e))
     }
-}
-
-// Генерация случайного nonce (для безопасности, пока не используется)
-#[allow(dead_code)]
-pub fn generate_nonce() -> [u8; 12] {
-    let mut nonce = [0u8; 12];
-    OsRng.fill_bytes(&mut nonce);
-    nonce
 }

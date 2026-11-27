@@ -27,7 +27,7 @@
     "active": true,
     "targets": "all",
     "resources": [
-      "src-tauri/resources"
+      "pybricksdev/pybricksdev"
     ],
     "icon": [
       "icons/32x32.png",

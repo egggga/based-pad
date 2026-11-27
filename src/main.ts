@@ -653,7 +653,7 @@ setInterval(async () => {
             if (raceSpeedEl) raceSpeedEl.textContent = data.speed.toString();
             if (raceVoltageEl) raceVoltageEl.textContent = currentVoltage.toFixed(1);
             if (raceCurrentEl) raceCurrentEl.textContent = data.current.toString();
-            if (raceBatteryEl) { const estimatedMinutes = Math.floor((1000 / data.current) * 60 * (currentVoltage / 9.9)); raceBatteryEl.textContent = estimatedMinutes > 0 ? estimatedMinutes.toString() : "0"; }
+            if (raceBatteryEl) { const estimatedMinutes = data.current > 0 ? Math.floor((1000 / data.current) * 60 * (currentVoltage / 9.9)) : 0; raceBatteryEl.textContent = estimatedMinutes > 0 ? estimatedMinutes.toString() : "0"; }
 
             const cube = document.getElementById("3d-cube"), hc = document.getElementById("heatmap-circle"), hcText = document.getElementById("val-tilt-status");
             if (cube) cube.style.transform = `rotateX(${data.pitch}deg) rotateY(${data.roll}deg)`;
@@ -940,6 +940,13 @@ bind("btn-online-login", "click", async () => {
     }
     
     try {
+        // Проверяем что сервер доступен
+        const healthCheck = await fetch(`${SERVER_URL}/health`, { signal: AbortSignal.timeout(3000) });
+        if (!healthCheck.ok) {
+            alert("Сервер не доступен. Убедитесь что приложение запущено.");
+            return;
+        }
+        
         const response = await fetch(`${SERVER_URL}/api/login`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -964,7 +971,11 @@ bind("btn-online-login", "click", async () => {
             alert(data.message || translations[currentLang]["online_log_login_failed"]);
         }
     } catch (e: any) {
-        alert("Ошибка подключения к серверу: " + e.message);
+        if (e.name === "TimeoutError") {
+            alert("Сервер не отвечает. Проверьте что приложение запущено.");
+        } else {
+            alert("Ошибка подключения к серверу: " + e.message);
+        }
     }
 });
 
