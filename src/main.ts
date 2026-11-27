@@ -919,7 +919,7 @@ bind("btn-restore-firmware", "click", async () => {
 // ==========================================
 let onlineToken: string | null = null;
 let onlineClientId: string | null = null;
-const SERVER_URL = "http://localhost:8000"; // Для разработки
+const SERVER_URL = "http://localhost:8000"; // Встроенный сервер
 
 function addOnlineLog(message: string, type: "info" | "success" | "error" = "info") {
     const log = document.getElementById("online-log");
@@ -1043,6 +1043,86 @@ bind("btn-online-run", "click", async () => {
 bind("btn-online-settings", "click", () => {
     // Можно добавить настройки сервера
     alert("Настройки сервера:\nURL: " + SERVER_URL);
+});
+
+bind("btn-admin-panel", "click", () => {
+    document.getElementById("online-login-panel")!.style.display = "none";
+    document.getElementById("online-client-panel")!.style.display = "none";
+    document.getElementById("admin-panel")!.style.display = "block";
+    loadClientsList();
+});
+
+bind("btn-admin-back", "click", () => {
+    document.getElementById("admin-panel")!.style.display = "none";
+    document.getElementById("online-login-panel")!.style.display = "block";
+});
+
+async function loadClientsList() {
+    const list = document.getElementById("admin-clients-list")!;
+    list.innerHTML = '<div style="color: var(--text-dim);">Загрузка...</div>';
+    
+    try {
+        const response = await fetch(`${SERVER_URL}/api/admin/clients`);
+        if (response.ok) {
+            const clients = await response.json();
+            list.innerHTML = clients.map((c: any) => `
+                <div style="padding: 10px; border-bottom: 1px solid var(--border-color);">
+                    <div style="font-weight: bold; color: var(--text-bright);">${c.name || c.id}</div>
+                    <div style="font-size: 12px; color: var(--text-dim); font-family: var(--font-mono);">ID: ${c.id}</div>
+                </div>
+            `).join("");
+        } else {
+            list.innerHTML = '<div style="color: var(--color-red);">Ошибка загрузки</div>';
+        }
+    } catch (e: any) {
+        list.innerHTML = `<div style="color: var(--color-red);">Ошибка: ${e.message}</div>`;
+    }
+}
+
+bind("btn-create-client", "click", async () => {
+    const name = (document.getElementById("admin-client-name") as HTMLInputElement).value.trim();
+    
+    try {
+        const response = await fetch(`${SERVER_URL}/api/admin/create-client`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: name || undefined })
+        });
+        
+        const data = await response.json();
+        if (data.success) {
+            alert(`Клиент создан!\n\nID: ${data.client_id}\nПароль: ${data.password}\n\nСохраните эти данные!`);
+            loadClientsList();
+        } else {
+            alert("Ошибка: " + data.message);
+        }
+    } catch (e: any) {
+        alert("Ошибка: " + e.message);
+    }
+});
+
+bind("btn-publish-code", "click", async () => {
+    const clientId = (document.getElementById("admin-client-id") as HTMLInputElement).value.trim();
+    const version = (document.getElementById("admin-version") as HTMLInputElement).value.trim();
+    const code = (document.getElementById("admin-code") as HTMLTextAreaElement).value;
+    
+    if (!clientId || !version || !code) {
+        alert("Заполните все поля!");
+        return;
+    }
+    
+    try {
+        const response = await fetch(`${SERVER_URL}/api/admin/publish`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ client_id: clientId, version, python_code: code })
+        });
+        
+        const data = await response.json();
+        alert(data.message);
+    } catch (e: any) {
+        alert("Ошибка: " + e.message);
+    }
 });
 
 // ==========================================
