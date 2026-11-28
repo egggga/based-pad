@@ -1,13 +1,9 @@
-// windows_subsystem removed to show errors in console on Windows
-
-mod server;
-mod encryption;
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::process::Command;
 use std::fs;
-use tauri::Manager;
-use btleplug::api::{Central, Manager as BtManager, ScanFilter, Peripheral as _, CharPropFlags};
-use btleplug::platform::Manager as BtPlatformManager;
+use btleplug::api::{Central, Manager as _, ScanFilter, Peripheral as _, CharPropFlags};
+use btleplug::platform::Manager;
 use std::time::Duration;
 use tokio::time::sleep;
 use tauri_plugin_dialog::DialogExt;
@@ -15,188 +11,21 @@ use futures::StreamExt;
 use std::sync::Mutex;
 use tokio::sync::Mutex as AsyncMutex;
 
-use server::{AppState, Client};
-
-// --- Инициализация базы данных ---
-
-fn init_database(state: &AppState) {
-    // Инициализируем шифрование (master password можно изменить)
-    encryption::init_encryption("pybricks_master_key_2026");
-    
-    // Создаём тестового клиента, если база пустая
-    let clients = state.clients.lock().unwrap();
-    if clients.is_empty() {
-        use bcrypt::{hash, DEFAULT_COST};
-        let password_hash = hash("test123", DEFAULT_COST).unwrap();
-        state.clients.lock().unwrap().push(Client {
-            id: "client_test".to_string(),
-            name: Some("Тестовый клиент".to_string()),
-            password_hash,
-            created_at: chrono::Utc::now().to_rfc3339(),
-            is_active: true,
-        });
-        println!("Создан тестовый клиент: client_test / test123");
-    }
-}
-
 // --- Кроссплатформенный запуск pybricksdev ---
 
-// Получение пути к Python (встроенный на Windows, системный на macOS/Linux)
-fn get_python_path() -> String {
-    #[cfg(windows)]
-    {
-        std::env::current_exe()
-            .ok()
-            .and_then(|exe| exe.parent().map(|p| p.to_path_buf()))
-            .and_then(|app_dir| {
-                // Проверяем resources/python/Scripts/python.exe (venv структура)
-                let resources_python = app_dir.join("resources").join("python").join("Scripts").join("python.exe");
-                if resources_python.exists() {
-                    return Some(resources_python.to_string_lossy().to_string());
-                }
-                // Проверяем resources/python/python.exe (embeddable структура)
-                let embeddable_python = app_dir.join("resources").join("python").join("python.exe");
-                if embeddable_python.exists() {
-                    return Some(embeddable_python.to_string_lossy().to_string());
-                }
-                // Fallback: python/python.exe (старая структура)
-                let old_python = app_dir.join("python").join("Scripts").join("python.exe");
-                if old_python.exists() {
-                    return Some(old_python.to_string_lossy().to_string());
-                }
-                None
-            })
-            .unwrap_or_else(|| {
-                eprintln!("ERROR: Python not found in app directory!");
-                "python".to_string()
-            })
-    }
-    #[cfg(not(windows))]
-    {
-        "python3".to_string()
-    }
-}
-
-// Получение пути к pybricksdev package (для PYTHONPATH)
-fn get_pybricksdev_path() -> Option<String> {
-    std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(|p| p.to_path_buf()))
-        .and_then(|app_dir| {
-            // Проверяем resources/pybricksdev
-            let resources_pybricksdev = app_dir.join("resources").join("pybricksdev");
-            if resources_pybricksdev.exists() {
-                return Some(resources_pybricksdev.to_string_lossy().to_string());
-            }
-            // Fallback: pybricksdev (старая структура)
-            let old_pybricksdev = app_dir.join("pybricksdev");
-            if old_pybricksdev.exists() {
-                return Some(old_pybricksdev.to_string_lossy().to_string());
-            }
-            None
-        })
-}
-
-// Проверка, установлен ли pybricksdev
-fn check_pybricksdev_installed() -> bool {
-    let python = get_python_path();
-    let pybricksdev = match get_pybricksdev_path() {
-        Some(p) => p,
-        None => return false,
-    };
-
-    let mut cmd = Command::new(&python);
-    cmd.args(&["-m", "pybricksdev", "--version"])
-       .env("PYTHONPATH", &pybricksdev)
-       .current_dir(&pybricksdev);
-
-    let output = cmd.output();
-    match output {
-        Ok(out) => out.status.success(),
-        Err(_) => false,
-    }
-}
-
-// Установка pybricksdev через pip (если встроенный Python есть)
-#[tauri::command]
-async fn install_pybricksdev(_app: tauri::AppHandle) -> Result<String, String> {
-    let python = get_python_path();
-    let pybricksdev = get_pybricksdev_path().ok_or("pybricksdev не найден во встроенных ресурсах")?;
-
-    #[cfg(windows)]
-    let output = Command::new("cmd")
-        .args(&["/c", &format!("\"{}\" -m pip install pybricksdev", python)])
-        .current_dir(&pybricksdev)
-        .output();
-    
-    #[cfg(not(windows))]
-    let output = Command::new("sh")
-        .args(&["-c", &format!("\"{}\" -m pip install pybricksdev", python)])
-        .current_dir(&pybricksdev)
-        .output();
-
-    match output {
-        Ok(out) => {
-            if out.status.success() {
-                Ok("pybricksdev успешно установлен!".to_string())
-            } else {
-                Err(format!("Ошибка установки: {}", String::from_utf8_lossy(&out.stderr)))
-            }
-        }
-        Err(e) => Err(format!("pip не найден: {}", e)),
-    }
-}
-
-// Проверка всех зависимостей
-#[tauri::command]
-async fn check_dependencies(_app: tauri::AppHandle) -> Result<serde_json::Value, String> {
-    let python = get_python_path();
-    let pybricksdev_path = get_pybricksdev_path();
-    
-    // На macOS/Linux python3 — системный, всегда доступен
-    // На Windows — встроенный python.exe рядом с приложением
-    let has_python = if cfg!(windows) {
-        python.ends_with("python.exe")
-    } else {
-        python == "python3"
-    };
-    
-    let has_pybricksdev = check_pybricksdev_installed();
-
-    let status = serde_json::json!({
-        "python_path": python,
-        "python_installed": has_python,
-        "pybricksdev_path": pybricksdev_path.unwrap_or_default(),
-        "pybricksdev_installed": has_pybricksdev,
-        "ready": has_python && has_pybricksdev
-    });
-
-    Ok(status)
-}
-
 fn run_pybricksdev(args: &[&str]) -> std::io::Result<std::process::Output> {
-    let python = get_python_path();
-    let pybricksdev = get_pybricksdev_path().ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::NotFound, "pybricksdev не найден")
-    })?;
-
-    eprintln!("DEBUG: Running pybricksdev: python={}, args={:?}", python, args);
-    eprintln!("DEBUG: pybricksdev dir exists: {}", std::path::Path::new(&pybricksdev).exists());
-
-    let mut cmd = Command::new(&python);
-    cmd.args(&["-m", "pybricksdev"])
-       .args(args)
-       .env("PYTHONPATH", &pybricksdev)
-       .current_dir(&pybricksdev);
-
-    let output = cmd.output()?;
-    
-    if !output.status.success() {
-        eprintln!("DEBUG: pybricksdev stderr: {}", String::from_utf8_lossy(&output.stderr));
-        eprintln!("DEBUG: pybricksdev stdout: {}", String::from_utf8_lossy(&output.stdout));
+    #[cfg(windows)]
+    {
+        // Windows: pybricksdev в PATH, запускаем через cmd
+        let mut cmd_args: Vec<&str> = vec!["/c", "pybricksdev"];
+        cmd_args.extend_from_slice(args);
+        Command::new("cmd").args(&cmd_args).output()
     }
-
-    Ok(output)
+    #[cfg(not(windows))]
+    {
+        // macOS/Linux: pybricksdev в PATH
+        Command::new("pybricksdev").args(args).output()
+    }
 }
 
 // --- Глобальное состояние телеметрии ---
@@ -250,23 +79,31 @@ async fn compile_and_save_mpy(app: tauri::AppHandle, code: String, default_name:
     fs::create_dir_all(&tmp_dir).map_err(|e| format!("Ошибка создания temp dir: {}", e))?;
     
     let py_path = tmp_dir.join("main.py");
+    let mpy_path = tmp_dir.join("main.mpy");
+    
     fs::write(&py_path, &code).map_err(|e| format!("Ошибка записи кода: {}", e))?;
     
-    // Компилируем: pybricksdev compile --bin main.py (stdout = main.mpy)
-    let py_str = py_path.to_string_lossy().to_string();
+    // Компилируем: pybricksdev compile --bin main.py > main.mpy
+    let py_display = py_path.display();
+    let mpy_display = mpy_path.display();
     
-    let output = run_pybricksdev(&["compile", "--bin", &py_str])
+    #[cfg(windows)]
+    let output = Command::new("cmd")
+        .args(&["/c", &format!("pybricksdev compile --bin \"{}\" > \"{}\"", py_display, mpy_display)])
+        .output()
+        .map_err(|e| format!("pybricksdev not found: {}", e))?;
+    
+    #[cfg(not(windows))]
+    let output = Command::new("sh")
+        .args(&["-c", &format!("pybricksdev compile --bin '{}' > '{}'", py_display, mpy_display)])
+        .output()
         .map_err(|e| format!("pybricksdev not found: {}", e))?;
     
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).to_string());
     }
     
-    let mpy_content = output.stdout;
-    
-    if mpy_content.is_empty() {
-        return Err("Результат компиляции пуст. Проверьте код.".to_string());
-    }
+    let mpy_content = fs::read(&mpy_path).map_err(|e| format!("Ошибка чтения main.mpy: {}", e))?;
     
     let app_clone = app.clone();
     let default_name_clone = default_name.clone();
@@ -291,7 +128,7 @@ async fn compile_and_save_mpy(app: tauri::AppHandle, code: String, default_name:
 
 #[tauri::command]
 async fn scan_hubs() -> Result<Vec<String>, String> {
-    let manager = BtPlatformManager::new().await.map_err(|e| e.to_string())?;
+    let manager = Manager::new().await.map_err(|e| e.to_string())?;
     let adapters = manager.adapters().await.map_err(|e| e.to_string())?;
     if adapters.is_empty() { return Err("Bluetooth OFF".into()); }
     let central = &adapters[0]; central.start_scan(ScanFilter::default()).await.map_err(|e| e.to_string())?;
@@ -303,7 +140,7 @@ async fn scan_hubs() -> Result<Vec<String>, String> {
 
 #[tauri::command]
 async fn connect_telemetry(hub_name: String) -> Result<(), String> {
-    let manager = BtPlatformManager::new().await.map_err(|e| e.to_string())?;
+    let manager = Manager::new().await.map_err(|e| e.to_string())?;
     let adapters = manager.adapters().await.map_err(|e| e.to_string())?;
     if adapters.is_empty() { return Err("Bluetooth OFF".into()); }
 
@@ -451,31 +288,6 @@ async fn restore_firmware(app: tauri::AppHandle, path: String) -> Result<(), Str
 }
 
 fn main() {
-    eprintln!("DEBUG: Application starting...");
-    eprintln!("DEBUG: current_exe: {:?}", std::env::current_exe());
-    
-    // Инициализируем состояние сервера
-    let state = AppState {
-        clients: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
-        code_versions: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
-        logs: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
-    };
-
-    // Инициализируем базу данных
-    init_database(&state);
-
-    // Запускаем сервер в отдельном потоке
-    let state_clone = state.clone();
-    std::thread::spawn(move || {
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        rt.block_on(async {
-            // Запускаем сервер на порту 8000
-            if let Err(e) = server::run_server(state_clone, 8000).await {
-                eprintln!("Server error: {}", e);
-            }
-        });
-    });
-
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -483,35 +295,8 @@ fn main() {
             compile_code, upload_code, compile_and_save_mpy, scan_hubs,
             connect_telemetry, get_telemetry, disconnect_telemetry,
             save_file_dialog, open_mpy_dialog, upload_mpy_file,
-            flash_pybricks_firmware, backup_firmware, restore_firmware,
-            install_pybricksdev, check_dependencies
+            flash_pybricks_firmware, backup_firmware, restore_firmware
         ])
-        .setup(|app| {
-            eprintln!("DEBUG: Setup called");
-            let windows = app.webview_windows();
-            eprintln!("DEBUG: Windows: {:?}", windows.keys().collect::<Vec<_>>());
-            
-            for (name, window) in windows {
-                eprintln!("DEBUG: Showing window: {}", name);
-                window.show().unwrap();
-                window.set_focus().unwrap();
-                window.set_always_on_top(true).unwrap();
-            }
-            Ok(())
-        })
-        .on_window_event(|window, event| {
-            match event {
-                tauri::WindowEvent::CloseRequested { api, .. } => {
-                    eprintln!("DEBUG: Close requested");
-                    api.prevent_close();
-                    window.hide().unwrap();
-                }
-                tauri::WindowEvent::Focused(focused) => {
-                    eprintln!("DEBUG: Window focused: {}", focused);
-                }
-                _ => {}
-            }
-        })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

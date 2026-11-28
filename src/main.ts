@@ -653,7 +653,7 @@ setInterval(async () => {
             if (raceSpeedEl) raceSpeedEl.textContent = data.speed.toString();
             if (raceVoltageEl) raceVoltageEl.textContent = currentVoltage.toFixed(1);
             if (raceCurrentEl) raceCurrentEl.textContent = data.current.toString();
-            if (raceBatteryEl) { const estimatedMinutes = data.current > 0 ? Math.floor((1000 / data.current) * 60 * (currentVoltage / 9.9)) : 0; raceBatteryEl.textContent = estimatedMinutes > 0 ? estimatedMinutes.toString() : "0"; }
+            if (raceBatteryEl) { const estimatedMinutes = Math.floor((1000 / data.current) * 60 * (currentVoltage / 9.9)); raceBatteryEl.textContent = estimatedMinutes > 0 ? estimatedMinutes.toString() : "0"; }
 
             const cube = document.getElementById("3d-cube"), hc = document.getElementById("heatmap-circle"), hcText = document.getElementById("val-tilt-status");
             if (cube) cube.style.transform = `rotateX(${data.pitch}deg) rotateY(${data.roll}deg)`;
@@ -919,7 +919,7 @@ bind("btn-restore-firmware", "click", async () => {
 // ==========================================
 let onlineToken: string | null = null;
 let onlineClientId: string | null = null;
-const SERVER_URL = "http://localhost:8000"; // Встроенный сервер
+const SERVER_URL = "http://localhost:8000"; // Для разработки
 
 function addOnlineLog(message: string, type: "info" | "success" | "error" = "info") {
     const log = document.getElementById("online-log");
@@ -940,13 +940,6 @@ bind("btn-online-login", "click", async () => {
     }
     
     try {
-        // Проверяем что сервер доступен
-        const healthCheck = await fetch(`${SERVER_URL}/health`, { signal: AbortSignal.timeout(3000) });
-        if (!healthCheck.ok) {
-            alert("Сервер не доступен. Убедитесь что приложение запущено.");
-            return;
-        }
-        
         const response = await fetch(`${SERVER_URL}/api/login`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -971,11 +964,7 @@ bind("btn-online-login", "click", async () => {
             alert(data.message || translations[currentLang]["online_log_login_failed"]);
         }
     } catch (e: any) {
-        if (e.name === "TimeoutError") {
-            alert("Сервер не отвечает. Проверьте что приложение запущено.");
-        } else {
-            alert("Ошибка подключения к серверу: " + e.message);
-        }
+        alert("Ошибка подключения к серверу: " + e.message);
     }
 });
 
@@ -1054,86 +1043,6 @@ bind("btn-online-run", "click", async () => {
 bind("btn-online-settings", "click", () => {
     // Можно добавить настройки сервера
     alert("Настройки сервера:\nURL: " + SERVER_URL);
-});
-
-bind("btn-admin-panel", "click", () => {
-    document.getElementById("online-login-panel")!.style.display = "none";
-    document.getElementById("online-client-panel")!.style.display = "none";
-    document.getElementById("admin-panel")!.style.display = "block";
-    loadClientsList();
-});
-
-bind("btn-admin-back", "click", () => {
-    document.getElementById("admin-panel")!.style.display = "none";
-    document.getElementById("online-login-panel")!.style.display = "block";
-});
-
-async function loadClientsList() {
-    const list = document.getElementById("admin-clients-list")!;
-    list.innerHTML = '<div style="color: var(--text-dim);">Загрузка...</div>';
-    
-    try {
-        const response = await fetch(`${SERVER_URL}/api/admin/clients`);
-        if (response.ok) {
-            const clients = await response.json();
-            list.innerHTML = clients.map((c: any) => `
-                <div style="padding: 10px; border-bottom: 1px solid var(--border-color);">
-                    <div style="font-weight: bold; color: var(--text-bright);">${c.name || c.id}</div>
-                    <div style="font-size: 12px; color: var(--text-dim); font-family: var(--font-mono);">ID: ${c.id}</div>
-                </div>
-            `).join("");
-        } else {
-            list.innerHTML = '<div style="color: var(--color-red);">Ошибка загрузки</div>';
-        }
-    } catch (e: any) {
-        list.innerHTML = `<div style="color: var(--color-red);">Ошибка: ${e.message}</div>`;
-    }
-}
-
-bind("btn-create-client", "click", async () => {
-    const name = (document.getElementById("admin-client-name") as HTMLInputElement).value.trim();
-    
-    try {
-        const response = await fetch(`${SERVER_URL}/api/admin/create-client`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name: name || undefined })
-        });
-        
-        const data = await response.json();
-        if (data.success) {
-            alert(`Клиент создан!\n\nID: ${data.client_id}\nПароль: ${data.password}\n\nСохраните эти данные!`);
-            loadClientsList();
-        } else {
-            alert("Ошибка: " + data.message);
-        }
-    } catch (e: any) {
-        alert("Ошибка: " + e.message);
-    }
-});
-
-bind("btn-publish-code", "click", async () => {
-    const clientId = (document.getElementById("admin-client-id") as HTMLInputElement).value.trim();
-    const version = (document.getElementById("admin-version") as HTMLInputElement).value.trim();
-    const code = (document.getElementById("admin-code") as HTMLTextAreaElement).value;
-    
-    if (!clientId || !version || !code) {
-        alert("Заполните все поля!");
-        return;
-    }
-    
-    try {
-        const response = await fetch(`${SERVER_URL}/api/admin/publish`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ client_id: clientId, version, python_code: code })
-        });
-        
-        const data = await response.json();
-        alert(data.message);
-    } catch (e: any) {
-        alert("Ошибка: " + e.message);
-    }
 });
 
 // ==========================================

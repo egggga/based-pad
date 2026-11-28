@@ -2,8 +2,8 @@ name: Build Tauri App (Windows)
 
 on:
   push:
-    branches: [main]
-  workflow_dispatch:
+    branches: [main, master]
+  workflow_dispatch:  # Можно запустить вручную
 
 jobs:
   build:
@@ -12,48 +12,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 20
 
-      - name: Install Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - name: Create portable Python with pybricksdev
-        run: |
-          # Create resources directory
-          New-Item -ItemType Directory -Path src-tauri/resources -Force | Out-Null
-          
-          # Create venv in resources/python
-          python -m venv src-tauri/resources/python
-          
-          # Install pybricksdev
-          src-tauri/resources/python/Scripts/pip install pybricksdev
-          
-          # Copy pybricksdev package to resources
-          New-Item -ItemType Directory -Path src-tauri/resources/pybricksdev -Force | Out-Null
-          Copy-Item -Path src-tauri/pybricksdev/pybricksdev -Destination src-tauri/resources/pybricksdev -Recurse -Force
-          
-          # Verify
-          src-tauri/resources/python/Scripts/python.exe -m pybricksdev --version
-
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
+
+      - name: Install system dependencies
+        run: |
+          choco install python --yes
+          choco install python-pybricksdev --yes 2>$null  # Опционально
 
       - name: Install frontend dependencies
         run: npm ci
 
       - name: Build Tauri app
-        run: npm run tauri build
-
-      - name: Upload Windows artifact
-        uses: actions/upload-artifact@v4
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          name: based-pad-windows
-          path: |
-            src-tauri/target/release/bundle/msi/*.msi
-            src-tauri/target/release/bundle/nsis/*.exe
-          retention-days: 30
+          args: --platform windows
