@@ -91,6 +91,9 @@ export const labels = {
       firmware: 'Прошивка',
       protocol: 'Протокол',
       statusEmpty: 'Подключите хаб с прошивкой Pybricks, чтобы увидеть его диагностику.',
+      replCapability: 'REPL',
+      yes: 'да',
+      no: 'нет',
       rssiUnknown: 'Уровень сигнала неизвестен',
       connectLink: 'Подключить →',
       logSearching: (name: string) => `Поиск устройств: ${name}...`,
@@ -185,6 +188,7 @@ export const labels = {
       expandLabel: 'Развернуть терминал',
       collapseLabel: 'Свернуть терминал',
       replReady: 'REPL готов. Подключите хаб для выполнения команд.',
+      replUnsupported: 'Этот хаб не поддерживает REPL. Код запускается кнопкой «Запустить».',
       appLogEmpty: 'Лог приложения пуст.',
       placeholderConnected: 'Введите Python-код...   ↑/↓ — история',
       placeholderDisconnected: 'Подключите хаб',
@@ -193,7 +197,7 @@ export const labels = {
       commandLabel: 'Команда REPL',
     },
     trademark:
-      'LEGO, логотип LEGO, MINDSTORMS, BOOST, SPIKE и TECHNIC — товарные знаки LEGO Group. Pybricks — независимый проект с открытым исходным кодом. based-pad-betaV3.05 не связан с LEGO Group и проектом Pybricks и не одобрен ими. Названия хабов используются только для описания совместимости.',
+      'LEGO, логотип LEGO, MINDSTORMS, BOOST, SPIKE и TECHNIC — товарные знаки LEGO Group. Pybricks — независимый проект с открытым исходным кодом. based-pad-betaV3.06 не связан с LEGO Group и проектом Pybricks и не одобрен ими. Названия хабов используются только для описания совместимости.',
   },
   en: {
     dialogs: {
@@ -285,6 +289,9 @@ export const labels = {
       firmware: 'Firmware',
       protocol: 'Protocol',
       statusEmpty: 'Connect a hub with Pybricks firmware to see its diagnostics.',
+      replCapability: 'REPL',
+      yes: 'yes',
+      no: 'no',
       rssiUnknown: 'Signal strength unknown',
       connectLink: 'Connect →',
       logSearching: (name: string) => `Searching for ${name}...`,
@@ -379,6 +386,7 @@ export const labels = {
       expandLabel: 'Expand terminal',
       collapseLabel: 'Collapse terminal',
       replReady: 'REPL ready. Connect a hub to run commands.',
+      replUnsupported: 'This hub does not support REPL. Use the Run button to start code.',
       appLogEmpty: 'App log is empty.',
       placeholderConnected: 'Type Python code...   ↑/↓ — history',
       placeholderDisconnected: 'Connect a hub',
@@ -387,7 +395,7 @@ export const labels = {
       commandLabel: 'REPL command',
     },
     trademark:
-      'LEGO, the LEGO logo, MINDSTORMS, BOOST, SPIKE and TECHNIC are trademarks of the LEGO Group. Pybricks is an independent open-source project. based-pad-betaV3.05 is not affiliated with, endorsed by, or connected to the LEGO Group or the Pybricks project. Hub names are used only to describe compatibility.',
+      'LEGO, the LEGO logo, MINDSTORMS, BOOST, SPIKE and TECHNIC are trademarks of the LEGO Group. Pybricks is an independent open-source project. based-pad-betaV3.06 is not affiliated with, endorsed by, or connected to the LEGO Group or the Pybricks project. Hub names are used only to describe compatibility.',
   },
 } as const;
 

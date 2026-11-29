@@ -17,6 +17,21 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Resolve build variants
+        id: variants
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          # Релизные теги вида vX.Y.Z-slim поставляют только slim-инсталлятор.
+          if ($tag -match 'slim') {
+            "offline=false" >> $env:GITHUB_OUTPUT
+          } else {
+            "offline=true" >> $env:GITHUB_OUTPUT
+          }
+          "slim=true" >> $env:GITHUB_OUTPUT
+          $version = (Get-Content src-tauri\tauri.conf.json -Raw | ConvertFrom-Json).version
+          "version=$version" >> $env:GITHUB_OUTPUT
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -41,39 +56,62 @@ jobs:
         run: npm ci
 
       - name: Build offline NSIS installer
+        if: steps.variants.outputs.offline == 'true'
         run: npm run build:windows
 
       - name: Stage offline installer
+        if: steps.variants.outputs.offline == 'true'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path artifacts\offline | Out-Null
-          Move-Item src-tauri\target\release\bundle\nsis\*.exe artifacts\offline\based-pad-betaV3.05_3.0.5_x64-setup-offline.exe -Force
+          Move-Item src-tauri\target\release\bundle\nsis\*.exe artifacts\offline\based-pad-betaV3.06_${{ steps.variants.outputs.version }}_x64-setup-offline.exe -Force
 
       - name: Build slim NSIS installer
+        if: steps.variants.outputs.slim == 'true'
         run: npm run build:windows:slim
 
       - name: Stage slim installer
+        if: steps.variants.outputs.slim == 'true'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path artifacts\slim | Out-Null
-          Move-Item src-tauri\target\release\bundle\nsis\*.exe artifacts\slim\based-pad-betaV3.05_3.0.5_x64-setup-slim.exe -Force
+          Move-Item src-tauri\target\release\bundle\nsis\*.exe artifacts\slim\based-pad-betaV3.06_${{ steps.variants.outputs.version }}_x64-setup-slim.exe -Force
+
+      - name: Generate SHA256SUMS
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem artifacts -Recurse -Filter *.exe
+          $lines = $files | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          }
+          $content = ($lines -join "`n") + "`n"
+          [IO.File]::WriteAllText('artifacts\SHA256SUMS.txt', $content, [Text.UTF8Encoding]::new($false))
 
       - name: List built installers
         shell: pwsh
         run: Get-ChildItem -Recurse artifacts | Select-Object FullName, Length
 
       - name: Upload offline installer artifact
+        if: steps.variants.outputs.offline == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: based-pad-betaV3.05-windows-x64-offline
+          name: based-pad-betaV3.06-windows-x64-offline
           path: artifacts/offline/*.exe
           if-no-files-found: error
 
       - name: Upload slim installer artifact
         uses: actions/upload-artifact@v4
         with:
-          name: based-pad-betaV3.05-windows-x64-slim
+          name: based-pad-betaV3.06-windows-x64-slim
           path: artifacts/slim/*.exe
+          if-no-files-found: error
+
+      - name: Upload checksums artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: based-pad-betaV3.06-windows-x64-checksums
+          path: artifacts/SHA256SUMS.txt
           if-no-files-found: error
 
       - name: Publish installers to GitHub Release
@@ -83,4 +121,5 @@ jobs:
           files: |
             artifacts/offline/*.exe
             artifacts/slim/*.exe
+            artifacts/SHA256SUMS.txt
           generate_release_notes: true

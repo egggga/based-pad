@@ -43,9 +43,9 @@ const FLASH_H5_WRITE_SIZE: usize = 16;
 const DFU_TIMEOUT: Duration = Duration::from_millis(4000);
 
 const BOOTLOADER_SERVICE_UUID: uuid::Uuid =
-    uuid::Uuid::from_u128(0x0000_1625_1212_efde_1623_785feabcd123);
+    uuid::Uuid::from_u128(0x0000_1625_1212_efde_1623_785f_eabc_d123);
 const BOOTLOADER_CHAR_UUID: uuid::Uuid =
-    uuid::Uuid::from_u128(0x0000_1626_1212_efde_1623_785feabcd123);
+    uuid::Uuid::from_u128(0x0000_1626_1212_efde_1623_785f_eabc_d123);
 const LEGO_CID: u16 = 0x0397;
 
 const CMD_ERASE_FLASH: u8 = 0x11;
@@ -155,7 +155,9 @@ fn sha256_file(path: &Path) -> Result<String, String> {
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 64 * 1024];
     loop {
-        let read = file.read(&mut buffer).map_err(|err| io_err("Ошибка чтения", err))?;
+        let read = file
+            .read(&mut buffer)
+            .map_err(|err| io_err("Ошибка чтения", err))?;
         if read == 0 {
             break;
         }
@@ -166,8 +168,8 @@ fn sha256_file(path: &Path) -> Result<String, String> {
 
 fn verify_resource(dir: &Path, file: &str, expected: &str) -> Result<Vec<u8>, String> {
     let path = dir.join(file);
-    let bytes = std::fs::read(&path)
-        .map_err(|err| io_err(format!("Не найден ресурс {file}"), err))?;
+    let bytes =
+        std::fs::read(&path).map_err(|err| io_err(format!("Не найден ресурс {file}"), err))?;
     let actual = sha256_file(&path)?;
     if actual != expected {
         return Err(format!(
@@ -190,12 +192,25 @@ fn progress(app: &AppHandle, stage: &str, percent: u8, message: &str) {
 
 fn stm32_crc32(data: &[u8]) -> u32 {
     const TABLE: [u32; 16] = [
-        0x0000_0000, 0x04C1_1DB7, 0x0982_3B6E, 0x0D43_26D9, 0x1304_76DC, 0x17C5_6B6B,
-        0x1A86_4DB2, 0x1E47_5005, 0x2608_EDB8, 0x22C9_F00F, 0x2F8A_D6D6, 0x2B4B_CB61,
-        0x350C_9B64, 0x31CD_86D3, 0x3C8E_A00A, 0x384F_BDBD,
+        0x0000_0000,
+        0x04C1_1DB7,
+        0x0982_3B6E,
+        0x0D43_26D9,
+        0x1304_76DC,
+        0x17C5_6B6B,
+        0x1A86_4DB2,
+        0x1E47_5005,
+        0x2608_EDB8,
+        0x22C9_F00F,
+        0x2F8A_D6D6,
+        0x2B4B_CB61,
+        0x350C_9B64,
+        0x31CD_86D3,
+        0x3C8E_A00A,
+        0x384F_BDBD,
     ];
     let mut crc = 0xFFFF_FFFFu32;
-    for chunk in data.chunks_exact(4) {
+    for chunk in data.as_chunks::<4>().0 {
         let word = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
         crc ^= word;
         for _ in 0..8 {
@@ -206,14 +221,14 @@ fn stm32_crc32(data: &[u8]) -> u32 {
 }
 
 fn sum_complement(data: &[u8], max_size: usize) -> Result<u32, String> {
-    if data.len() % 4 != 0 {
+    if !data.len().is_multiple_of(4) {
         return Err("Размер прошивки должен быть кратен 4 байтам".to_string());
     }
     if data.len() + 4 > max_size {
         return Err("Прошивка не помещается в отведённую область".to_string());
     }
     let mut sum = 0u64;
-    for chunk in data.chunks_exact(4) {
+    for chunk in data.as_chunks::<4>().0 {
         sum += u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) as u64;
     }
     for offset in (data.len()..max_size.saturating_sub(4)).step_by(4) {
@@ -324,6 +339,46 @@ pub fn firmware_license(app: AppHandle) -> Result<String, String> {
     ))
 }
 
+/// Сводка целостности встроенных прошивок для диагностического экрана.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FirmwareIntegrity {
+    pub version: String,
+    pub index_ok: bool,
+    pub files_checked: usize,
+    pub files_ok: usize,
+}
+
+pub fn verify_embedded_firmware(app: &AppHandle) -> Result<FirmwareIntegrity, String> {
+    let dir = firmware_dir(app)?;
+    let index = read_index(&dir)?;
+    let mut files_checked = 0;
+    let mut files_ok = 0;
+
+    let mut check = |file: &str, expected: &str| {
+        files_checked += 1;
+        if sha256_file(&dir.join(file))
+            .map(|actual| actual == expected)
+            .unwrap_or(false)
+        {
+            files_ok += 1;
+        }
+    };
+    for entry in &index.entries {
+        check(&entry.file, &entry.sha256);
+    }
+    for extra in &index.extra {
+        check(&extra.file, &extra.sha256);
+    }
+
+    Ok(FirmwareIntegrity {
+        version: index.version,
+        index_ok: true,
+        files_checked,
+        files_ok,
+    })
+}
+
 // ---------------------------------------------------------------------------
 // BLE LWP3 bootloader
 // ---------------------------------------------------------------------------
@@ -343,7 +398,7 @@ impl Drop for BleBootloader {
 }
 
 fn is_lego_bootloader(services: &[uuid::Uuid], manufacturer: &HashMap<u16, Vec<u8>>) -> bool {
-    if services.iter().any(|uuid| *uuid == BOOTLOADER_SERVICE_UUID) {
+    if services.contains(&BOOTLOADER_SERVICE_UUID) {
         return true;
     }
     manufacturer
@@ -381,13 +436,14 @@ async fn discover_bootloader(expected: Option<u8>) -> Result<(Adapter, Periphera
             let Ok(Some(properties)) = peripheral.properties().await else {
                 continue;
             };
-            let manufacturer_ok = is_lego_bootloader(&properties.services, &properties.manufacturer_data);
+            let manufacturer_ok =
+                is_lego_bootloader(&properties.services, &properties.manufacturer_data);
             let type_ok = if let Some(id) = expected {
                 properties
                     .manufacturer_data
                     .get(&LEGO_CID)
                     .is_some_and(|data| data.len() >= 5 && data[4] == id)
-                    || properties.services.iter().any(|u| *u == BOOTLOADER_SERVICE_UUID)
+                    || properties.services.contains(&BOOTLOADER_SERVICE_UUID)
             } else {
                 manufacturer_ok
             };
@@ -593,17 +649,11 @@ async fn flash_ble_connection(
 
     let total = firmware.len();
     let chunks = firmware.chunks(max_payload);
-    let chunk_count = (total + max_payload - 1) / max_payload;
+    let chunk_count = total.div_ceil(max_payload);
     for (index, payload) in chunks.enumerate() {
         if index % 10 == 9 {
             let _ = conn
-                .request(
-                    CMD_GET_CHECKSUM,
-                    &[],
-                    2,
-                    true,
-                    Duration::from_millis(1500),
-                )
+                .request(CMD_GET_CHECKSUM, &[], 2, true, Duration::from_millis(1500))
                 .await?;
         }
         let is_final = index + 1 == chunk_count;
@@ -663,8 +713,7 @@ async fn flash_ble(
     };
 
     progress(app, "scan", 2, "Ищем хаб в режиме обновления…");
-    let (central, peripheral) =
-        discover_bootloader(entry.map(|entry| entry.device_id)).await?;
+    let (central, peripheral) = discover_bootloader(entry.map(|entry| entry.device_id)).await?;
     let mut conn = connect_bootloader(peripheral).await?;
 
     let result = async {
@@ -762,7 +811,9 @@ fn read_usb_string(device: &nusb::Device, index: u8) -> String {
         return String::new();
     };
     let units: Vec<u16> = raw[2..]
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
         .collect();
     String::from_utf16_lossy(&units)
@@ -793,7 +844,11 @@ impl DfuDevice {
             .map_err(|err| io_err("Не удалось захватить интерфейс DFU", err))?;
         let dfu = DfuDevice {
             interface,
-            transfer_size: if transfer_size == 0 { 64 } else { transfer_size },
+            transfer_size: if transfer_size == 0 {
+                64
+            } else {
+                transfer_size
+            },
             mcu: "f4",
         };
         for _ in 0..4 {
@@ -849,9 +904,7 @@ impl DfuDevice {
         if status.len() < 6 {
             return Err("Короткий ответ DFU GETSTATUS".to_string());
         }
-        let poll = status[1] as u32
-            | ((status[2] as u32) << 8)
-            | ((status[3] as u32) << 16);
+        let poll = status[1] as u32 | ((status[2] as u32) << 8) | ((status[3] as u32) << 16);
         Ok((status[4], poll))
     }
 
@@ -886,7 +939,12 @@ impl DfuDevice {
     fn sector_layout(&self) -> Vec<(u32, usize)> {
         if self.mcu == "h5" {
             (0..128)
-                .map(|i| (FLASH_BASE_ADDRESS + i * FLASH_H5_PAGE_SIZE as u32, FLASH_H5_PAGE_SIZE))
+                .map(|i| {
+                    (
+                        FLASH_BASE_ADDRESS + i * FLASH_H5_PAGE_SIZE as u32,
+                        FLASH_H5_PAGE_SIZE,
+                    )
+                })
                 .collect()
         } else {
             let sizes = [16, 16, 16, 16, 64, 128, 128, 128, 128, 128, 128, 128];
@@ -1084,10 +1142,7 @@ fn flash_dfu_sync(
     image[header_offset..header_offset + 4].fill(0xFF);
     progress(app, "write", 55, "Записываем прошивку…");
     dfu.write_memory(address, &image)?;
-    dfu.write_memory(
-        FLASH_BASE_ADDRESS + BOOTLOADER_SIZE_64K as u32,
-        &header,
-    )?;
+    dfu.write_memory(FLASH_BASE_ADDRESS + BOOTLOADER_SIZE_64K as u32, &header)?;
     dfu.exit()?;
     progress(app, "done", 100, "Готово.");
     Ok(format!(
@@ -1147,12 +1202,18 @@ impl Ev3Bootloader {
             .map_err(|err| io_err("Не удалось захватить HID-интерфейс EV3", err))?;
         let out_address = alt
             .endpoints()
-            .find(|ep| ep.direction() == UsbDirection::Out && ep.transfer_type() == nusb::descriptors::TransferType::Interrupt)
+            .find(|ep| {
+                ep.direction() == UsbDirection::Out
+                    && ep.transfer_type() == nusb::descriptors::TransferType::Interrupt
+            })
             .map(|ep| ep.address())
             .ok_or_else(|| "У EV3 нет HID-конечной точки для записи".to_string())?;
         let in_address = alt
             .endpoints()
-            .find(|ep| ep.direction() == UsbDirection::In && ep.transfer_type() == nusb::descriptors::TransferType::Interrupt)
+            .find(|ep| {
+                ep.direction() == UsbDirection::In
+                    && ep.transfer_type() == nusb::descriptors::TransferType::Interrupt
+            })
             .map(|ep| ep.address())
             .ok_or_else(|| "У EV3 нет HID-конечной точки для чтения".to_string())?;
         let out = interface
@@ -1181,9 +1242,7 @@ impl Ev3Bootloader {
         message.extend_from_slice(payload);
         let mut buffer = Buffer::new(message.len());
         buffer.extend_from_slice(&message);
-        let completion = self
-            .out
-            .transfer_blocking(buffer, Duration::from_secs(30));
+        let completion = self.out.transfer_blocking(buffer, Duration::from_secs(30));
         completion
             .into_result()
             .map_err(|err| io_err("Не удалось отправить команду EV3", err))?;
@@ -1518,11 +1577,8 @@ pub async fn flash_embedded_firmware(app: AppHandle, key: String) -> Result<Stri
             Ok(message) => return Ok(message),
             Err(err) => err,
         };
-        selected = detect_usb_key().map_err(|err| {
-            format!(
-                "Не удалось найти хаб. USB: {err}. Bluetooth: {ble_error}"
-            )
-        })?;
+        selected = detect_usb_key()
+            .map_err(|err| format!("Не удалось найти хаб. USB: {err}. Bluetooth: {ble_error}"))?;
     }
 
     let entry = index

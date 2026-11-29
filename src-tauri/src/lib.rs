@@ -1,4 +1,5 @@
 mod compile;
+mod diagnostics;
 mod files;
 mod firmware;
 mod hub;
@@ -34,6 +35,7 @@ pub fn run() {
             firmware::list_embedded_firmware,
             firmware::firmware_license,
             firmware::flash_embedded_firmware,
+            diagnostics::diagnostics_snapshot,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri process");

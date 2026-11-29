@@ -1,6 +1,4 @@
-use btleplug::api::{
-    Central, CharPropFlags, Manager as _, Peripheral as _, ScanFilter, WriteType,
-};
+use btleplug::api::{Central, CharPropFlags, Manager as _, Peripheral as _, ScanFilter, WriteType};
 use btleplug::platform::{Manager, Peripheral};
 use futures::StreamExt;
 use serde::Serialize;
@@ -38,6 +36,8 @@ const CAP_MULTI_MPY6: u32 = 1 << 1;
 const CAP_MULTI_MPY6_NATIVE: u32 = 1 << 2;
 
 const SCAN_SECONDS: u64 = 2;
+// WinRT может бесконечно ждать подключение, если хаб уже занят другим приложением.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const STDOUT_LIMIT: usize = 16 * 1024;
 const APP_DATA_LIMIT: usize = 64 * 1024;
 
@@ -80,10 +80,13 @@ pub struct HubDetails {
     pub hub_type: String,
     pub protocol: String,
     pub firmware: String,
+    pub has_repl: bool,
 }
 
 fn lock<T>(value: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>, String> {
-    value.lock().map_err(|_| "Блокировка состояния хаба нарушена".to_string())
+    value
+        .lock()
+        .map_err(|_| "Блокировка состояния хаба нарушена".to_string())
 }
 
 /// Идентификатор типа хаба по имени из advertisement data.
@@ -93,9 +96,7 @@ fn hub_type_from_name(name: &str) -> &'static str {
         "essentialhub"
     } else if lower.contains("inventor") || lower.contains("mindstorms") {
         "inventorhub"
-    } else if lower.contains("prime") {
-        "primehub"
-    } else if lower.contains("spike") {
+    } else if lower.contains("prime") || lower.contains("spike") {
         "primehub"
     } else if lower.contains("technic") {
         "technichub"
@@ -161,15 +162,21 @@ fn parse_version(value: &str) -> (u32, u32) {
 /// Все хабы с прошивкой Pybricks advertise один и тот же сервис — этого достаточно,
 /// чтобы поддержать любую модель без списка имён.
 fn is_pybricks(name: &str, services: &[Uuid]) -> bool {
-    if services.iter().any(|uuid| *uuid == PYBRICKS_SERVICE_UUID) {
+    if services.contains(&PYBRICKS_SERVICE_UUID) {
         return true;
     }
     // fallback на macOS, где UUID сервисов не всегда есть в advertisement data
     let lower = name.to_lowercase();
     lower.contains("pybricks")
         || [
-            "technic hub", "city hub", "boost hub", "prime hub", "inventor hub",
-            "essential hub", "spike", "mindstorms",
+            "technic hub",
+            "city hub",
+            "boost hub",
+            "prime hub",
+            "inventor hub",
+            "essential hub",
+            "spike",
+            "mindstorms",
         ]
         .iter()
         .any(|part| lower.contains(part))
@@ -265,14 +272,16 @@ fn inspect_mpy_bytes(program: &[u8]) -> Result<MpyInfo, String> {
     } else if let Some(single_abi) = mpy_abi(program) {
         modules.push("__main__".to_string());
         abi = single_abi;
-        if abi == 6 { "mpy6" } else { "mpy5" }
+        if abi == 6 {
+            "mpy6"
+        } else {
+            "mpy5"
+        }
     } else {
-        return Err(
-            "Это не .mpy-файл Pybricks: ожидается MPY v6 или multi-mpy6".to_string()
-        );
+        return Err("Это не .mpy-файл Pybricks: ожидается MPY v6 или multi-mpy6".to_string());
     };
 
-    let text: Vec<u8> = program.iter().copied().collect();
+    let text: Vec<u8> = program.to_vec();
     let has_name = text.windows(7).any(|window| window == b"AppData");
     let has_write = text.windows(10).any(|window| window == b"write_json")
         || text.windows(11).any(|window| window == b"write_bytes")
@@ -304,12 +313,12 @@ async fn discover(state: &HubState) -> Result<Vec<HubInfo>, String> {
         .map_err(|err| format!("Не удалось начать сканирование: {err}"))?;
     time::sleep(Duration::from_secs(SCAN_SECONDS)).await;
 
-    let mut found = Vec::new();
     let mut cache = HashMap::new();
     let peripherals = adapter.peripherals().await;
     let _ = adapter.stop_scan().await;
 
-    let peripherals = peripherals.map_err(|err| format!("Не удалось получить список устройств: {err}"))?;
+    let peripherals =
+        peripherals.map_err(|err| format!("Не удалось получить список устройств: {err}"))?;
     for peripheral in peripherals {
         let Ok(Some(props)) = peripheral.properties().await else {
             continue;
@@ -330,14 +339,26 @@ async fn discover(state: &HubState) -> Result<Vec<HubInfo>, String> {
             name,
             rssi: props.rssi,
         };
-        cache.insert(id, (peripheral, info.clone()));
-        found.push(info);
+        cache.insert(id, (peripheral, info));
     }
 
-    found.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
-    found.dedup_by(|a, b| a.id == b.id);
+    // Windows BLE может отдать один адрес дважды (устаревшая и свежая записи с разными
+    // именами). Сортировка по имени разносит такие записи, и dedup_by их не убирает —
+    // поэтому уникальность определяем по адресу, а не по соседству в списке.
+    let found = unique_hubs(cache.values().map(|(_, info)| info.clone()));
     *lock(&state.discovered)? = cache;
     Ok(found)
+}
+
+/// Оставляет по одной записи на BLE-адрес и возвращает стабильный порядок для UI.
+fn unique_hubs(entries: impl IntoIterator<Item = HubInfo>) -> Vec<HubInfo> {
+    let mut by_id: HashMap<String, HubInfo> = HashMap::new();
+    for info in entries {
+        by_id.entry(info.id.clone()).or_insert(info);
+    }
+    let mut found: Vec<HubInfo> = by_id.into_values().collect();
+    found.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+    found
 }
 
 #[tauri::command]
@@ -352,6 +373,18 @@ fn cached_hub(state: &HubState, id: &str) -> Result<(Peripheral, HubInfo), Strin
         .ok_or_else(|| "Хаб не найден. Повторите сканирование.".to_string())
 }
 
+async fn connect_and_discover(peripheral: &Peripheral) -> Result<(), String> {
+    time::timeout(CONNECT_TIMEOUT, peripheral.connect())
+        .await
+        .map_err(|_| "хаб не ответил на подключение (таймаут)".to_string())?
+        .map_err(|err| err.to_string())?;
+    time::timeout(CONNECT_TIMEOUT, peripheral.discover_services())
+        .await
+        .map_err(|_| "хаб не ответил на запрос сервисов (таймаут)".to_string())?
+        .map_err(|err| err.to_string())?;
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn connect_hub(hub_id: String, state: State<'_, HubState>) -> Result<(), String> {
     // Если список устарел — пересканируем.
@@ -360,23 +393,34 @@ pub async fn connect_hub(hub_id: String, state: State<'_, HubState>) -> Result<(
     }
     let (peripheral, hub_info) = cached_hub(&state, &hub_id)?;
 
-    peripheral
-        .connect()
-        .await
-        .map_err(|err| format!("Не удалось подключиться: {err}"))?;
-    peripheral
-        .discover_services()
-        .await
-        .map_err(|err| format!("Не удалось прочитать сервисы: {err}"))?;
+    // Windows/WinRT иногда отклоняет первую попытку сразу после сканирования.
+    // Повтор с короткой паузой и сбросом состояния решает это без участия пользователя.
+    let connect_result = match connect_and_discover(&peripheral).await {
+        Ok(()) => Ok(()),
+        Err(first) => {
+            time::sleep(Duration::from_millis(500)).await;
+            let _ = peripheral.disconnect().await;
+            time::sleep(Duration::from_millis(200)).await;
+            connect_and_discover(&peripheral).await.map_err(|_| first)
+        }
+    };
+    connect_result.map_err(|err| {
+        format!(
+            "Не удалось подключиться к {}: {err}. Закройте Pybricks Code и перезапустите хаб",
+            hub_info.name
+        )
+    })?;
 
     let command_char = peripheral
         .characteristics()
         .into_iter()
         .find(|char| char.uuid == PYBRICKS_COMMAND_UUID)
-        .ok_or("Хаб не предоставляет сервис команд Pybricks")?;
-    peripheral
-        .subscribe(&command_char)
+        .ok_or(
+            "Хаб не предоставляет сервис команд Pybricks. Проверьте, что на нём установлена прошивка Pybricks и он не подключён к другому приложению",
+        )?;
+    time::timeout(CONNECT_TIMEOUT, peripheral.subscribe(&command_char))
         .await
+        .map_err(|_| "Не удалось подписаться на события хаба: таймаут".to_string())?
         .map_err(|err| format!("Не удалось подписаться на события хаба: {err}"))?;
 
     let caps_char = peripheral
@@ -496,7 +540,9 @@ pub async fn disconnect_hub(state: State<'_, HubState>) -> Result<(), String> {
     Ok(())
 }
 
-fn command_characteristic(peripheral: &Peripheral) -> Result<btleplug::api::Characteristic, String> {
+fn command_characteristic(
+    peripheral: &Peripheral,
+) -> Result<btleplug::api::Characteristic, String> {
     peripheral
         .characteristics()
         .into_iter()
@@ -525,10 +571,7 @@ async fn write_stdin(
     Ok(())
 }
 
-async fn ensure_repl(
-    peripheral: &Peripheral,
-    state: &HubState,
-) -> Result<(), String> {
+async fn ensure_repl(peripheral: &Peripheral, state: &HubState) -> Result<(), String> {
     if !*lock(&state.has_repl)? {
         return Err(
             "Этот хаб не поддерживает REPL. Обновите прошивку Pybricks до версии с REPL."
@@ -563,7 +606,9 @@ async fn collect_stdout(state: &HubState, before: usize, timeout: Duration) -> S
 
     while Instant::now() < deadline {
         time::sleep(Duration::from_millis(50)).await;
-        let len = lock(&state.stdout).map(|buffer| buffer.len()).unwrap_or(before);
+        let len = lock(&state.stdout)
+            .map(|buffer| buffer.len())
+            .unwrap_or(before);
         if len <= before {
             continue;
         }
@@ -579,10 +624,10 @@ async fn collect_stdout(state: &HubState, before: usize, timeout: Duration) -> S
     }
 
     match lock(&state.stdout) {
-        Ok(buffer) => String::from_utf8_lossy(
-            &buffer.iter().skip(before).copied().collect::<Vec<u8>>(),
-        )
-        .into_owned(),
+        Ok(buffer) => {
+            String::from_utf8_lossy(&buffer.iter().skip(before).copied().collect::<Vec<u8>>())
+                .into_owned()
+        }
         Err(_) => String::new(),
     }
 }
@@ -681,7 +726,10 @@ async fn write_program_meta(
 /// Загружает `.mpy` в оперативную память хаба и запускает его.
 /// Файл не сохраняется во flash: после перезагрузки программы не будет.
 #[tauri::command]
-pub async fn run_mpy_file(path: String, state: State<'_, HubState>) -> Result<MpyRunResult, String> {
+pub async fn run_mpy_file(
+    path: String,
+    state: State<'_, HubState>,
+) -> Result<MpyRunResult, String> {
     let (name, bytes) = load_mpy(&path)?;
     let info = inspect_mpy_bytes(&bytes)?;
     let peripheral = connected_peripheral(&state)?;
@@ -691,7 +739,9 @@ pub async fn run_mpy_file(path: String, state: State<'_, HubState>) -> Result<Mp
     }
     let capabilities = *lock(&state.capabilities)?;
     if capabilities & (CAP_MULTI_MPY6 | CAP_MULTI_MPY6_NATIVE) == 0 {
-        return Err("Этот хаб не поддерживает формат multi-mpy6. Обновите прошивку Pybricks.".to_string());
+        return Err(
+            "Этот хаб не поддерживает формат multi-mpy6. Обновите прошивку Pybricks.".to_string(),
+        );
     }
     let max_program = *lock(&state.max_user_program_size)?;
     if max_program > 0 && bytes.len() > max_program {
@@ -761,7 +811,9 @@ pub fn hub_details(state: State<'_, HubState>) -> Result<HubDetails, String> {
     let name = lock(&state.name)?
         .clone()
         .ok_or_else(|| "Хаб не подключён".to_string())?;
-    let type_id = lock(&state.hub_type_id)?.clone().unwrap_or_else(|| "unknown".into());
+    let type_id = lock(&state.hub_type_id)?
+        .clone()
+        .unwrap_or_else(|| "unknown".into());
     let (major, minor) = *lock(&state.protocol)?;
     Ok(HubDetails {
         name,
@@ -770,6 +822,7 @@ pub fn hub_details(state: State<'_, HubState>) -> Result<HubDetails, String> {
         firmware: lock(&state.firmware_revision)?
             .clone()
             .unwrap_or_else(|| "неизвестно".to_string()),
+        has_repl: *lock(&state.has_repl)?,
     })
 }
 
@@ -818,7 +871,9 @@ fn last_json(bytes: &[u8]) -> Option<serde_json::Value> {
 /// Приведение полей к типам делается на фронтенде — так поддерживаются новые метрики
 /// без изменения протокола.
 #[tauri::command]
-pub async fn get_telemetry(state: State<'_, HubState>) -> Result<Option<serde_json::Value>, String> {
+pub async fn get_telemetry(
+    state: State<'_, HubState>,
+) -> Result<Option<serde_json::Value>, String> {
     if lock(&state.peripheral)?.is_none() {
         return Ok(None);
     }
@@ -836,8 +891,27 @@ pub async fn get_telemetry(state: State<'_, HubState>) -> Result<Option<serde_js
 mod tests {
     use super::{
         hub_type_from_name, hub_type_from_pnp, inspect_mpy_bytes, last_json, parse_capabilities,
-        parse_version, CAP_HAS_REPL, CAP_MULTI_MPY6,
+        parse_version, unique_hubs, HubInfo, CAP_HAS_REPL, CAP_MULTI_MPY6,
     };
+
+    #[test]
+    fn deduplicates_one_hub_reported_twice_with_different_names() {
+        let hub = |id: &str, name: &str| HubInfo {
+            id: id.to_string(),
+            name: name.to_string(),
+            hub_type: "Boost Hub".to_string(),
+            hub_type_id: "boosthub".to_string(),
+            rssi: None,
+        };
+        let found = unique_hubs([
+            hub("AA:BB", "BOOST Move Hub"),
+            hub("AA:BB", "Pybricks Hub"), // устаревшая запись того же адреса
+            hub("CC:DD", "Technic Hub"),
+        ]);
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].name, "BOOST Move Hub");
+        assert_eq!(found[1].id, "CC:DD");
+    }
 
     #[test]
     fn classifies_known_hubs() {

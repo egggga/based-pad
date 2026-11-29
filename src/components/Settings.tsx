@@ -18,6 +18,7 @@ interface SettingsProps {
   onSettingsChange: (settings: AppSettings) => void;
   onNavigateBack: () => void;
   onOpenFirmwareWizard: () => void;
+  onOpenDiagnostics: () => void;
   onLog: (msg: string) => void;
 }
 
@@ -41,6 +42,9 @@ const copy = {
     firmware: 'Прошивка',
     flash: 'Установить Pybricks',
     note: 'Официальные прошивки Pybricks v4.1.3 уже встроены в приложение. Скачивание не требуется.',
+    diagnostics: 'Диагностика',
+    diagnosticsText: 'Сведения о версиях и отчёт поддержки без исходного кода',
+    logDiagnostics: 'Открыта диагностика',
   },
   en: {
     settings: 'Settings',
@@ -61,11 +65,14 @@ const copy = {
     firmware: 'Firmware',
     flash: 'Install Pybricks',
     note: 'Official Pybricks v4.1.3 firmware is bundled with the app. No download required.',
+    diagnostics: 'Diagnostics',
+    diagnosticsText: 'Version details and a support report without source code',
+    logDiagnostics: 'Diagnostics opened',
   },
 };
 
 export default function Settings({
-  settings, onSettingsChange, onNavigateBack, onOpenFirmwareWizard, onLog,
+  settings, onSettingsChange, onNavigateBack, onOpenFirmwareWizard, onOpenDiagnostics, onLog,
 }: SettingsProps) {
   const t = copy[settings.lang];
 
@@ -76,7 +83,7 @@ export default function Settings({
   return (
     <div id="settings-view" className="view active">
       <header className="app-header">
-        <button className="btn-back" onClick={onNavigateBack}>
+        <button type="button" className="btn-back" onClick={onNavigateBack}>
           <ArrowLeft size={15} /> {t.back}
         </button>
         <div className="header-identity">
@@ -93,6 +100,8 @@ export default function Settings({
                 key={theme}
                 type="button"
                 className={`btn ${settings.theme === theme ? 'btn-green' : theme === 'egggga' ? 'btn-purple' : theme === 'light' ? 'btn-cyan' : ''}`}
+                aria-pressed={settings.theme === theme}
+                aria-label={t[theme]}
                 onClick={() => {
                   update({ theme });
                   onLog(t.themeLog(t[theme]));
@@ -157,6 +166,21 @@ export default function Settings({
         <div className="settings-group">
           <h3>{t.trademarkTitle}</h3>
           <TrademarkNotice lang={settings.lang} />
+        </div>
+
+        <div className="settings-group">
+          <h3>{t.diagnostics}</h3>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              onLog(t.logDiagnostics);
+              onOpenDiagnostics();
+            }}
+          >
+            {t.diagnostics}
+          </button>
+          <p className="settings-note">{t.diagnosticsText}</p>
         </div>
       </div>
     </div>

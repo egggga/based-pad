@@ -6,6 +6,8 @@ import Race from './components/Race';
 import RunMpy from './components/RunMpy';
 import Settings from './components/Settings';
 import FirmwareWizard from './components/FirmwareWizard';
+import CommandPalette from './components/CommandPalette';
+import Diagnostics from './components/Diagnostics';
 import { api, dialogs, setDialogLang } from './lib/tauri';
 import { applySettings, loadSettings, saveSettings } from './lib/settings';
 import { labels, localizeBackendMessage } from './lib/i18n';
@@ -16,6 +18,7 @@ import type {
   HubDetails,
   HubFile,
   HubInfo,
+  SupportEvent,
   Telemetry,
   Toast,
   ToastType,
@@ -29,6 +32,7 @@ function errorMessage(error: unknown): string {
 export default function App() {
   const [view, setView] = useState<View>('main');
   const [firmwareWizardOpen, setFirmwareWizardOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [connected, setConnected] = useState(false);
   const [hubType, setHubType] = useState('');
   const [hubDetails, setHubDetails] = useState<HubDetails | null>(null);
@@ -38,6 +42,7 @@ export default function App() {
   const [telemetry, setTelemetry] = useState<Telemetry | null>(null);
   const [telemetryEnabled, setTelemetryEnabled] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [supportEvents, setSupportEvents] = useState<SupportEvent[]>([]);
   const [settings, setSettings] = useState<AppSettings>(loadSettings);
   const t = labels[settings.lang];
   const telemetryErrorLogged = useRef(false);
@@ -63,11 +68,20 @@ export default function App() {
     setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 4000);
   }, [settings.lang]);
 
+  // В бандл поддержки попадают только служебные коды, никогда не текст программ.
+  const supportEvent = useCallback((code: string, detail?: string) => {
+    setSupportEvents(prev => [
+      ...prev.slice(-99),
+      { time: new Date().toISOString(), code, ...(detail ? { detail } : {}) },
+    ]);
+  }, []);
+
   const scanHubs = useCallback(async (): Promise<HubInfo[]> => {
     try {
       const hubs = await api.scanHubs();
       hubsRef.current = hubs;
       log(t.app.hubFound(hubs.length));
+      supportEvent('scan.done', String(hubs.length));
       return hubs;
     } catch (error) {
       const message = errorMessage(error);
@@ -75,7 +89,7 @@ export default function App() {
       toast(t.app.scanError(message), 'error');
       return [];
     }
-  }, [log, toast, t]);
+  }, [log, supportEvent, toast, t]);
 
   const connectHub = useCallback(async (id: string): Promise<boolean> => {
     try {
@@ -85,6 +99,7 @@ export default function App() {
       setConnected(true);
       setHubType(details.hubType);
       setHubDetails(details);
+      supportEvent('hub.connected', details.hubType);
       log(
         `${t.app.connected(name)} (${details.hubType}), ${t.workspace.firmware.toLowerCase()} ${details.firmware}, ${t.workspace.protocol.toLowerCase()} ${details.protocol}`
       );
@@ -96,7 +111,7 @@ export default function App() {
       toast(t.app.connectError(message), 'error');
       return false;
     }
-  }, [log, toast, t]);
+  }, [log, supportEvent, toast, t]);
 
   const disconnectHub = useCallback(async () => {
     try {
@@ -106,6 +121,7 @@ export default function App() {
       setHubDetails(null);
       setTelemetry(null);
       setTelemetryEnabled(false);
+      supportEvent('hub.disconnected');
       log(t.app.disconnected);
       toast(t.app.disconnected, 'info');
     } catch (error) {
@@ -113,11 +129,12 @@ export default function App() {
       log(t.app.disconnectError(message));
       toast(t.app.disconnectError(message), 'error');
     }
-  }, [log, toast, t]);
+  }, [log, supportEvent, toast, t]);
 
   const compileCode = useCallback(async (code: string) => {
     try {
       const result = await api.compileCode(code);
+      supportEvent('code.checked');
       log(result);
       toast(t.app.codeChecked, 'success');
       return result;
@@ -127,7 +144,7 @@ export default function App() {
       toast(t.app.compileError(message), 'error');
       throw error;
     }
-  }, [log, toast, t]);
+  }, [log, supportEvent, toast, t]);
 
   const uploadCode = useCallback(async (code: string) => {
     try {
@@ -137,6 +154,7 @@ export default function App() {
       const hasAppData =
         /\bAppData\b/.test(code) && /\.(write_json|write_bytes|configure)\s*\(/.test(code);
       setTelemetryEnabled(hasAppData);
+      supportEvent('code.uploaded', hasAppData ? 'telemetry' : 'no-telemetry');
       if (!hasAppData) setTelemetry(null);
       log(result);
       log(hasAppData ? t.app.telemetryOn : t.app.telemetryOff);
@@ -147,7 +165,7 @@ export default function App() {
       toast(t.app.uploadError(message), 'error');
       throw error;
     }
-  }, [log, toast, t]);
+  }, [log, supportEvent, toast, t]);
 
   const pickMpyFile = useCallback(async () => {
     try {
@@ -176,6 +194,7 @@ export default function App() {
     async (path: string) => {
       try {
         const result = await api.runMpyFile(path);
+        supportEvent('mpy.run', String(result.info.size));
         // В скомпилированном файле нет исходников: используем эвристику по байткоду.
         setTelemetryEnabled(result.info.appDataHint);
         setTelemetry(null);
@@ -190,12 +209,13 @@ export default function App() {
         throw error;
       }
     },
-    [log, toast, t]
+    [log, supportEvent, toast, t]
   );
 
   const stopProgram = useCallback(async () => {
     try {
       const result = await api.stopProgram();
+      supportEvent('program.stopped');
       log(result);
       setTelemetryEnabled(false);
       setTelemetry(null);
@@ -205,7 +225,7 @@ export default function App() {
       log(t.app.stopError(message));
       toast(t.app.stopError(message), 'error');
     }
-  }, [log, toast, t]);
+  }, [log, supportEvent, toast, t]);
 
   const getTelemetry = useCallback(async (): Promise<Telemetry | null> => {
     if (!telemetryEnabled) return null;
@@ -323,16 +343,49 @@ export default function App() {
 
   const firmwareDone = useCallback(
     (message: string) => {
+      supportEvent('firmware.done');
       log(message);
       toast(message, 'success');
     },
-    [log, toast]
+    [log, supportEvent, toast]
   );
 
   const firmwareError = useCallback(
-    (message: string) => toast(t.app.firmwareError(message), 'error'),
-    [toast, t]
+    (message: string) => {
+      supportEvent('firmware.error');
+      toast(t.app.firmwareError(message), 'error');
+    },
+    [supportEvent, toast, t]
   );
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setPaletteOpen(true);
+      }
+    };
+    // Capture-фаза: Monaco на Windows использует Ctrl+K как префикс своих команд
+    // и может остановить событие раньше, чем оно дойдёт до bubble-слушателя.
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, []);
+
+  const openDiagnostics = useCallback(() => {
+    supportEvent('diagnostics.opened');
+    navigate('diagnostics');
+  }, [navigate, supportEvent]);
+
+  const toggleTheme = useCallback(() => {
+    const next = settings.theme === 'dark' ? 'light' : settings.theme === 'light' ? 'egggga' : 'dark';
+    setSettings(prev => ({ ...prev, theme: next }));
+    supportEvent('theme.changed', next);
+  }, [settings.theme, supportEvent]);
+
+  const toggleLang = useCallback(() => {
+    setSettings(prev => ({ ...prev, lang: prev.lang === 'ru' ? 'en' : 'ru' }));
+    supportEvent('language.changed');
+  }, [supportEvent]);
 
   return (
     <div className="app">
@@ -352,6 +405,7 @@ export default function App() {
       {view === 'main' && (
         <MainMenu
           onNavigate={navigate}
+          onOpenPalette={() => setPaletteOpen(true)}
           connected={connected}
           hubType={localizeBackendMessage(hubType, settings.lang)}
           hubDetails={hubDetails}
@@ -417,6 +471,15 @@ export default function App() {
           onSettingsChange={setSettings}
           onNavigateBack={() => navigate('main')}
           onOpenFirmwareWizard={() => setFirmwareWizardOpen(true)}
+          onOpenDiagnostics={openDiagnostics}
+          onLog={log}
+        />
+      )}
+      {view === 'diagnostics' && (
+        <Diagnostics
+          lang={settings.lang}
+          events={supportEvents}
+          onNavigateBack={() => navigate('main')}
           onLog={log}
         />
       )}
@@ -426,6 +489,17 @@ export default function App() {
           onClose={() => setFirmwareWizardOpen(false)}
           onDone={firmwareDone}
           onError={firmwareError}
+        />
+      )}
+      {paletteOpen && (
+        <CommandPalette
+          lang={settings.lang}
+          onClose={() => setPaletteOpen(false)}
+          onNavigate={navigate}
+          onOpenFirmwareWizard={() => setFirmwareWizardOpen(true)}
+          onOpenDiagnostics={openDiagnostics}
+          onToggleTheme={toggleTheme}
+          onToggleLang={toggleLang}
         />
       )}
     </div>

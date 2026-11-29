@@ -1,4 +1,27 @@
-export type View = 'main' | 'workspace' | 'race' | 'mpy' | 'settings';
+export type View = 'main' | 'workspace' | 'race' | 'mpy' | 'settings' | 'diagnostics';
+
+/** Сведения, безопасные для отправки в support-бандле: без исходного кода. */
+export interface SupportEvent {
+  time: string;
+  code: string;
+  detail?: string;
+}
+
+export interface FirmwareIntegrity {
+  version: string;
+  indexOk: boolean;
+  filesChecked: number;
+  filesOk: number;
+}
+
+export interface DiagnosticsSnapshot {
+  appVersion: string;
+  webviewVersion: string;
+  os: string;
+  arch: string;
+  firmware: FirmwareIntegrity | null;
+  firmwareError: string | null;
+}
 export type AppTheme = 'dark' | 'light' | 'egggga';
 export type Lang = 'ru' | 'en';
 
@@ -36,6 +59,7 @@ export interface HubDetails {
   hubType: string;
   protocol: string;
   firmware: string;
+  hasRepl: boolean;
 }
 
 /** Одна встроенная в приложение официальная прошивка Pybricks v4.1.3. */

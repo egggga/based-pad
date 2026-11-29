@@ -19,6 +19,7 @@ interface TerminalProps {
   onLog: (msg: string) => void;
   onExecute: (code: string) => Promise<string>;
   onClearConsole: () => void;
+  replSupported?: boolean;
   collapsed?: boolean;
   onToggle?: () => void;
 }
@@ -49,6 +50,7 @@ export default function Terminal({
   onLog,
   onExecute,
   onClearConsole,
+  replSupported = true,
   collapsed = false,
   onToggle,
 }: TerminalProps) {
@@ -62,6 +64,11 @@ export default function Terminal({
   const outputRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const lineIdRef = useRef(0);
+  const replDisabled = !replSupported;
+
+  useEffect(() => {
+    if (replDisabled) setActiveTab('app');
+  }, [replDisabled]);
 
   const appLines = useMemo<OutputLine[]>(
     () =>
@@ -176,6 +183,8 @@ export default function Terminal({
               role="tab"
               aria-selected={activeTab === 'repl'}
               className={`terminal-tab ${activeTab === 'repl' ? 'active' : ''}`}
+              disabled={replDisabled}
+              title={replDisabled ? t.replUnsupported : undefined}
               onClick={() => setActiveTab('repl')}
             >
               <TerminalSquare size={13} /> {t.repl}
@@ -230,6 +239,9 @@ export default function Terminal({
       {!collapsed && (
         <>
           <div className="terminal-output" ref={outputRef}>
+            {replDisabled && (
+              <div className="terminal-output-line terminal-info">{t.replUnsupported}</div>
+            )}
             {visibleLines.length === 0 && (
               <div className="terminal-output-line terminal-info">
                 {activeTab === 'repl' ? t.replReady : t.appLogEmpty}

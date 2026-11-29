@@ -4,6 +4,7 @@ import { open, save } from '@tauri-apps/plugin-dialog';
 import { labels } from './i18n';
 import type { Lang } from './i18n';
 import type {
+  DiagnosticsSnapshot,
   EmbeddedFirmware,
   FirmwareProgress,
   HubDetails,
@@ -81,6 +82,15 @@ export const dialogs = {
     return Array.isArray(chosen) ? chosen[0] ?? null : chosen;
   },
 
+  async pickSave(
+    name: string,
+    title: string,
+    filter: { name: string; extensions: string[] }
+  ): Promise<string | null> {
+    await requireTauri();
+    return save({ title, defaultPath: name, filters: [filter] });
+  },
+
 };
 
 export const api = {
@@ -120,6 +130,8 @@ export const api = {
 
   flashEmbeddedFirmware: (key: string) =>
     invoke<string>('flash_embedded_firmware', { key }),
+
+  diagnosticsSnapshot: () => invoke<DiagnosticsSnapshot>('diagnostics_snapshot'),
 };
 
 export const events = {

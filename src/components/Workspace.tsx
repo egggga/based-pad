@@ -214,7 +214,7 @@ export default function Workspace({
         </button>
 
         <div className="header-identity">
-          <h1>based-pad-betaV3.05</h1>
+          <h1>based-pad-betaV3.06</h1>
           <span className="header-subtitle">{t.programming}</span>
         </div>
 
@@ -239,6 +239,10 @@ export default function Workspace({
                       <div><dt>{t.type}</dt><dd>{hubDetails.hubType}</dd></div>
                       <div><dt>{t.firmware}</dt><dd>{hubDetails.firmware}</dd></div>
                       <div><dt>{t.protocol}</dt><dd>{hubDetails.protocol}</dd></div>
+                      <div>
+                        <dt>{t.replCapability}</dt>
+                        <dd>{hubDetails.hasRepl ? t.yes : t.no}</dd>
+                      </div>
                     </dl>
                   </>
                 ) : (
@@ -448,6 +452,7 @@ export default function Workspace({
           onLog={onLog}
           onExecute={handleExecute}
           onClearConsole={onClearConsole}
+          replSupported={connected && hubDetails ? hubDetails.hasRepl : true}
           collapsed={terminalCollapsed}
           onToggle={() => setTerminalCollapsed(prev => !prev)}
         />

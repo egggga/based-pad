@@ -1,8 +1,8 @@
 {
   "$schema": "https://raw.githubusercontent.com/tauri-apps/tauri/dev/crates/tauri-utils/schema.json",
-  "productName": "based-pad-betaV3.05",
-  "version": "3.0.5",
-  "mainBinaryName": "based-pad-betaV3.05",
+  "productName": "based-pad-betaV3.06",
+  "version": "3.0.6",
+  "mainBinaryName": "based-pad-betaV3.06",
   "identifier": "com.basedpad.app",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -15,7 +15,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "based-pad-betaV3.05",
+        "title": "based-pad-betaV3.06",
         "width": 1280,
         "height": 860,
         "resizable": true,
@@ -23,7 +23,7 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; worker-src 'self' blob:"
     }
   },
   "bundle": {

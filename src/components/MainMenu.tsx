@@ -1,11 +1,13 @@
-import { Bluetooth, Code2, FileUp, Gauge, Settings as SettingsIcon } from 'lucide-react';
+import { Bluetooth, Code2, Command, FileUp, Gauge, Settings as SettingsIcon } from 'lucide-react';
 import TrademarkNotice from './TrademarkNotice';
 import { labels } from '../lib/i18n';
 import type { Lang } from '../lib/i18n';
 import type { HubDetails, View } from '../types';
+import { paletteShortcut, paletteShortcutHint } from '../lib/platform';
 
 interface MainMenuProps {
   onNavigate: (view: View) => void;
+  onOpenPalette: () => void;
   connected: boolean;
   hubType: string;
   hubDetails?: HubDetails | null;
@@ -22,6 +24,7 @@ const copy = {
     mpyText: 'Запускай готовые программы из скомпилированных файлов',
     settingsTitle: 'Настройки',
     settingsText: 'Тема, язык, масштаб и прошивка',
+    palette: `Команды (${paletteShortcutHint})`,
   },
   en: {
     codeTitle: 'Programming',
@@ -32,11 +35,13 @@ const copy = {
     mpyText: 'Run ready-made programs from compiled files',
     settingsTitle: 'Settings',
     settingsText: 'Theme, language, scale and firmware',
+    palette: `Commands (${paletteShortcutHint})`,
   },
 };
 
 export default function MainMenu({
   onNavigate,
+  onOpenPalette,
   connected,
   hubType,
   hubDetails,
@@ -49,7 +54,16 @@ export default function MainMenu({
     <div id="main-menu" className="view active">
       <header>
         <div className="brand-mark">BP</div>
-        <h1>based-pad-betaV3.05</h1>
+        <h1>based-pad-betaV3.06</h1>
+        <button
+          type="button"
+          className="btn btn-sm menu-palette-button"
+          onClick={onOpenPalette}
+          aria-label={t.palette}
+          title={t.palette}
+        >
+          <Command size={14} /> {paletteShortcut}
+        </button>
         {connected && (
           <div className="main-hub-status">
             <Bluetooth size={14} />

@@ -1,7 +1,7 @@
 [package]
 name = "based-pad"
-version = "3.0.5"
-description = "based-pad-betaV3.05"
+version = "3.0.6"
+description = "based-pad-betaV3.06"
 authors = ["you"]
 edition = "2021"
 
@@ -26,7 +26,7 @@ rustpython-parser = "0.4"
 log = "0.4"
 nusb = "0.2.9"
 serialport = { version = "4.10.1", default-features = false }
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 sha2 = "0.10"
 
 [profile.release]
