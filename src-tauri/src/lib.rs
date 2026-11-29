@@ -1,14 +1,40 @@
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
+mod compile;
+mod files;
+mod firmware;
+mod hub;
+
+use hub::HubState;
+
 #[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
+async fn compile_code(code: String) -> Result<String, String> {
+    compile::check_python(&code)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet])
+        .plugin(tauri_plugin_dialog::init())
+        .manage(HubState::default())
+        .invoke_handler(tauri::generate_handler![
+            hub::scan_hubs,
+            hub::connect_hub,
+            hub::hub_details,
+            hub::disconnect_hub,
+            compile_code,
+            hub::upload_code,
+            hub::inspect_mpy_file,
+            hub::run_mpy_file,
+            hub::stop_program,
+            hub::get_telemetry,
+            hub::repl_command,
+            files::read_python_files,
+            files::write_python_file,
+            files::write_text_file,
+            firmware::list_embedded_firmware,
+            firmware::firmware_license,
+            firmware::flash_embedded_firmware,
+        ])
         .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .expect("error while running tauri process");
 }

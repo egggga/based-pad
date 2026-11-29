@@ -1,7 +1,8 @@
 {
-  "$schema": "../gen/schemas/desktop-schema.json",
-  "identifier": "default",
-  "description": "Capability for the main window",
+  "id": "main",
+  "name": "main",
+  "identifier": "main",
+  "description": "Main capability for based-pad-betaV3.05",
   "windows": ["main"],
   "permissions": [
     "core:default",

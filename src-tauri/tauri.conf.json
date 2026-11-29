@@ -1,8 +1,9 @@
 {
-  "$schema": "https://schema.tauri.app/config/2",
-  "productName": "based-pad-beta-v2.17",
-  "version": "2.17.0",
-  "identifier": "com.basedpad.beta",
+  "$schema": "https://raw.githubusercontent.com/tauri-apps/tauri/dev/crates/tauri-utils/schema.json",
+  "productName": "based-pad-betaV3.05",
+  "version": "3.0.5",
+  "mainBinaryName": "based-pad-betaV3.05",
+  "identifier": "com.basedpad.app",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -10,11 +11,13 @@
     "frontendDist": "../dist"
   },
   "app": {
+    "withGlobalTauri": true,
     "windows": [
       {
-        "title": "based-pad-beta-v2.17",
-        "width": 1200,
-        "height": 800,
+        "label": "main",
+        "title": "based-pad-betaV3.05",
+        "width": 1280,
+        "height": 860,
         "resizable": true,
         "fullscreen": false
       }
@@ -26,12 +29,19 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "icon": [
-      "icons/32x32.png",
-      "icons/128x128.png",
-      "icons/128x128@2x.png",
-      "icons/icon.icns",
-      "icons/icon.ico"
-    ]
+    "resources": {
+      "resources/firmware/*": "firmware/",
+      "resources/firmware/extra/*": "firmware/extra/"
+    },
+    "macOS": {
+      "infoPlist": "Info.plist"
+    },
+    "windows": {
+      "bundleVCRuntime": true,
+      "webviewInstallMode": {
+        "type": "offlineInstaller",
+        "silent": true
+      }
+    }
   }
 }

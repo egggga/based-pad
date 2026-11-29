@@ -1,0 +1,95 @@
+{
+  "version": "v4.1.3",
+  "entries": [
+    {
+      "key": "movehub",
+      "file": "pybricks-movehub-v4.1.3.zip",
+      "sha256": "cc9f9725f7bba0afc675d64ffc5f521bd2fdd0c7c4ca56fd3662e8f73924486f",
+      "deviceId": 64,
+      "method": "ble-lwp3",
+      "label": "BOOST Move Hub",
+      "variants": ["move_hub"],
+      "supported": true
+    },
+    {
+      "key": "cityhub",
+      "file": "pybricks-cityhub-v4.1.3.zip",
+      "sha256": "1c4d0d93d607040213d76e8f31c932a420703f8c2a858ed6b550c6e81cd9dcd4",
+      "deviceId": 65,
+      "method": "ble-lwp3",
+      "label": "City Hub",
+      "variants": ["city_hub"],
+      "supported": true
+    },
+    {
+      "key": "technichub",
+      "file": "pybricks-technichub-v4.1.3.zip",
+      "sha256": "50bbb2126dea0b41208c4101072fbcfee85a97e906a1ccdf470b2f84a7916b70",
+      "deviceId": 128,
+      "method": "ble-lwp3",
+      "label": "Technic Hub",
+      "variants": ["technic_hub"],
+      "supported": true
+    },
+    {
+      "key": "primehub",
+      "file": "pybricks-primehub-v4.1.3.zip",
+      "sha256": "ae8b37356252d37db71f93ac078f015de14f830d14bcf9581087a19d2752908f",
+      "deviceId": 129,
+      "method": "usb-dfu",
+      "label": "SPIKE Prime Hub / MINDSTORMS Inventor Hub",
+      "variants": ["prime_hub_f4", "prime_hub_h5"],
+      "supported": true
+    },
+    {
+      "key": "inventorhub",
+      "file": "pybricks-primehub-v4.1.3.zip",
+      "sha256": "ae8b37356252d37db71f93ac078f015de14f830d14bcf9581087a19d2752908f",
+      "deviceId": 129,
+      "method": "usb-dfu",
+      "label": "MINDSTORMS Inventor Hub",
+      "variants": ["prime_hub_f4", "prime_hub_h5"],
+      "supported": true
+    },
+    {
+      "key": "essentialhub",
+      "file": "pybricks-essentialhub-v4.1.3.zip",
+      "sha256": "8f5021718ee9888f9902514ebc327a028347aa0e631e05663d4bc1f288c3e2fb",
+      "deviceId": 131,
+      "method": "usb-dfu",
+      "label": "SPIKE Essential Hub",
+      "variants": ["essential_hub"],
+      "supported": true
+    },
+    {
+      "key": "ev3",
+      "file": "pybricks-ev3-v4.1.3.zip",
+      "sha256": "e94497ad82d8fe3a91ffc35e8ff296c675111a5850315b5d08942944c4a14078",
+      "deviceId": 226,
+      "method": "usb-ev3",
+      "label": "MINDSTORMS EV3",
+      "variants": ["ev3"],
+      "supported": true
+    },
+    {
+      "key": "nxt",
+      "file": "pybricks-nxt-v4.1.3.zip",
+      "sha256": "47c76a5e3c53add7c0f3b687faa7e77bd79212e5ab71d41fdf90fe6ac7613463",
+      "deviceId": 225,
+      "method": "usb-samba",
+      "label": "MINDSTORMS NXT",
+      "variants": ["nxt"],
+      "supported": true
+    }
+  ],
+  "extra": [
+    {
+      "file": "extra/mboot.bin",
+      "sha256": "382e392a555cf915aa30e28ef70ae029753b3a9bbb4dc8acade79d648562cbfd"
+    },
+    {
+      "file": "extra/flash_driver.bin",
+      "sha256": "9f2781a56392139cc153bb9fb8855d4d099795bcab9f9edf0c09552b941858ef"
+    }
+  ]
+}

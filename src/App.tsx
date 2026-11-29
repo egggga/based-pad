@@ -1,0 +1,433 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AlertCircle, CheckCircle2, Info } from 'lucide-react';
+import MainMenu from './components/MainMenu';
+import Workspace from './components/Workspace';
+import Race from './components/Race';
+import RunMpy from './components/RunMpy';
+import Settings from './components/Settings';
+import FirmwareWizard from './components/FirmwareWizard';
+import { api, dialogs, setDialogLang } from './lib/tauri';
+import { applySettings, loadSettings, saveSettings } from './lib/settings';
+import { labels, localizeBackendMessage } from './lib/i18n';
+import { normalizeTelemetry } from './lib/telemetry';
+import { loadProject, makeFile, saveProject } from './lib/project';
+import type {
+  AppSettings,
+  HubDetails,
+  HubFile,
+  HubInfo,
+  Telemetry,
+  Toast,
+  ToastType,
+  View,
+} from './types';
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export default function App() {
+  const [view, setView] = useState<View>('main');
+  const [firmwareWizardOpen, setFirmwareWizardOpen] = useState(false);
+  const [connected, setConnected] = useState(false);
+  const [hubType, setHubType] = useState('');
+  const [hubDetails, setHubDetails] = useState<HubDetails | null>(null);
+  const [files, setFiles] = useState<HubFile[]>(loadProject);
+  const [activeFile, setActiveFile] = useState<number | null>(() => (files.length ? 0 : null));
+  const [consoleMsgs, setConsoleMsgs] = useState<string[]>([]);
+  const [telemetry, setTelemetry] = useState<Telemetry | null>(null);
+  const [telemetryEnabled, setTelemetryEnabled] = useState(false);
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const [settings, setSettings] = useState<AppSettings>(loadSettings);
+  const t = labels[settings.lang];
+  const telemetryErrorLogged = useRef(false);
+  const hubsRef = useRef<HubInfo[]>([]);
+
+  useEffect(() => {
+    applySettings(settings);
+    setDialogLang(settings.lang);
+    saveSettings(settings);
+  }, [settings]);
+
+  useEffect(() => saveProject(files), [files]);
+
+  const log = useCallback((msg: string) => {
+    const text = localizeBackendMessage(msg, settings.lang);
+    setConsoleMsgs(prev => [...prev.slice(-300), `[${new Date().toLocaleTimeString()}] ${text}`]);
+  }, [settings.lang]);
+
+  const toast = useCallback((msg: string, type: ToastType = 'info') => {
+    const text = localizeBackendMessage(msg, settings.lang);
+    const id = Date.now() + Math.random();
+    setToasts(prev => [...prev, { id, msg: text, type }]);
+    setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 4000);
+  }, [settings.lang]);
+
+  const scanHubs = useCallback(async (): Promise<HubInfo[]> => {
+    try {
+      const hubs = await api.scanHubs();
+      hubsRef.current = hubs;
+      log(t.app.hubFound(hubs.length));
+      return hubs;
+    } catch (error) {
+      const message = errorMessage(error);
+      log(t.app.scanError(message));
+      toast(t.app.scanError(message), 'error');
+      return [];
+    }
+  }, [log, toast, t]);
+
+  const connectHub = useCallback(async (id: string): Promise<boolean> => {
+    try {
+      await api.connectHub(id);
+      const details = await api.hubDetails();
+      const name = details.name || hubsRef.current.find(hub => hub.id === id)?.name || id;
+      setConnected(true);
+      setHubType(details.hubType);
+      setHubDetails(details);
+      log(
+        `${t.app.connected(name)} (${details.hubType}), ${t.workspace.firmware.toLowerCase()} ${details.firmware}, ${t.workspace.protocol.toLowerCase()} ${details.protocol}`
+      );
+      toast(t.app.connected(details.hubType), 'success');
+      return true;
+    } catch (error) {
+      const message = errorMessage(error);
+      log(t.app.connectError(message));
+      toast(t.app.connectError(message), 'error');
+      return false;
+    }
+  }, [log, toast, t]);
+
+  const disconnectHub = useCallback(async () => {
+    try {
+      await api.disconnectHub();
+      setConnected(false);
+      setHubType('');
+      setHubDetails(null);
+      setTelemetry(null);
+      setTelemetryEnabled(false);
+      log(t.app.disconnected);
+      toast(t.app.disconnected, 'info');
+    } catch (error) {
+      const message = errorMessage(error);
+      log(t.app.disconnectError(message));
+      toast(t.app.disconnectError(message), 'error');
+    }
+  }, [log, toast, t]);
+
+  const compileCode = useCallback(async (code: string) => {
+    try {
+      const result = await api.compileCode(code);
+      log(result);
+      toast(t.app.codeChecked, 'success');
+      return result;
+    } catch (error) {
+      const message = errorMessage(error);
+      log(t.app.compileError(message));
+      toast(t.app.compileError(message), 'error');
+      throw error;
+    }
+  }, [log, toast, t]);
+
+  const uploadCode = useCallback(async (code: string) => {
+    try {
+      const result = await api.uploadCode(code);
+      // Гейт телеметрии: код должен явно отправлять данные через AppData.
+      // `write_json` — пользовательская обёртка; официальный API использует `write_bytes`.
+      const hasAppData =
+        /\bAppData\b/.test(code) && /\.(write_json|write_bytes|configure)\s*\(/.test(code);
+      setTelemetryEnabled(hasAppData);
+      if (!hasAppData) setTelemetry(null);
+      log(result);
+      log(hasAppData ? t.app.telemetryOn : t.app.telemetryOff);
+      toast(t.app.codeSent, 'success');
+    } catch (error) {
+      const message = errorMessage(error);
+      log(t.app.uploadError(message));
+      toast(t.app.uploadError(message), 'error');
+      throw error;
+    }
+  }, [log, toast, t]);
+
+  const pickMpyFile = useCallback(async () => {
+    try {
+      return await dialogs.pickMpyFile();
+    } catch (error) {
+      const message = errorMessage(error);
+      if (!message.includes('отменён') && !message.includes('cancelled')) {
+        toast(t.app.firmwareError(message), 'error');
+      }
+      return null;
+    }
+  }, [toast, t]);
+
+  const inspectMpyFile = useCallback(
+    async (path: string) => {
+      try {
+        return await api.inspectMpyFile(path);
+      } catch (error) {
+        throw new Error(errorMessage(error));
+      }
+    },
+    []
+  );
+
+  const runMpyFile = useCallback(
+    async (path: string) => {
+      try {
+        const result = await api.runMpyFile(path);
+        // В скомпилированном файле нет исходников: используем эвристику по байткоду.
+        setTelemetryEnabled(result.info.appDataHint);
+        setTelemetry(null);
+        log(result.message);
+        log(result.info.appDataHint ? t.app.telemetryOn : t.app.telemetryOff);
+        toast(t.app.codeSent, 'success');
+        return result;
+      } catch (error) {
+        const message = errorMessage(error);
+        log(t.app.uploadError(message));
+        toast(t.app.uploadError(message), 'error');
+        throw error;
+      }
+    },
+    [log, toast, t]
+  );
+
+  const stopProgram = useCallback(async () => {
+    try {
+      const result = await api.stopProgram();
+      log(result);
+      setTelemetryEnabled(false);
+      setTelemetry(null);
+      toast(t.app.programStopped, 'info');
+    } catch (error) {
+      const message = errorMessage(error);
+      log(t.app.stopError(message));
+      toast(t.app.stopError(message), 'error');
+    }
+  }, [log, toast, t]);
+
+  const getTelemetry = useCallback(async (): Promise<Telemetry | null> => {
+    if (!telemetryEnabled) return null;
+    try {
+      const data = normalizeTelemetry(await api.getTelemetry());
+      telemetryErrorLogged.current = false;
+      setTelemetry(data);
+      return data;
+    } catch (error) {
+      if (!telemetryErrorLogged.current) {
+        log(t.app.telemetryError(errorMessage(error)));
+        telemetryErrorLogged.current = true;
+      }
+      return null;
+    }
+  }, [log, t, telemetryEnabled]);
+
+  const createFile = useCallback((name: string) => {
+    const file = makeFile(name);
+    if (files.some(existing => existing.name.toLowerCase() === file.name.toLowerCase())) {
+      toast(t.app.fileExists(file.name), 'error');
+      return;
+    }
+    setFiles(prev => [...prev, file]);
+    setActiveFile(files.length);
+    log(t.app.fileCreated(file.name));
+    toast(t.app.fileCreated(file.name), 'success');
+  }, [files, log, toast, t]);
+
+  const importFiles = useCallback(async () => {
+    try {
+      const paths = await dialogs.pickPythonFiles();
+      if (!paths || paths.length === 0) return;
+      const opened = await api.readPythonFiles(paths);
+      const byPath = new Map(files.map(file => [file.path || file.id, file]));
+      opened.forEach(file => byPath.set(file.path || file.id, file));
+      const merged = [...byPath.values()];
+      setFiles(merged);
+      if (opened.length) {
+        const firstNew = merged.findIndex(file =>
+          opened.some(imported => imported.path === file.path)
+        );
+        if (firstNew >= 0) setActiveFile(firstNew);
+      }
+      log(t.app.filesImported(opened.length));
+      toast(t.app.filesImported(opened.length), 'success');
+    } catch (error) {
+      const message = errorMessage(error);
+      if (!message.includes('отменён') && !message.includes('cancelled')) {
+        log(t.app.openError(message));
+        toast(t.app.openError(message), 'error');
+      }
+    }
+  }, [files, log, toast, t]);
+
+  const saveFile = useCallback(async (index: number, saveAs = false) => {
+    const file = files[index];
+    if (!file) return;
+    try {
+      let path = file.path;
+      if (!path || saveAs) {
+        const chosen = await dialogs.pickPythonSave(file.name);
+        if (!chosen) return;
+        path = chosen;
+      }
+      await api.writePythonFile(path, file.content);
+      setFiles(prev => prev.map((item, i) => (i === index ? { ...item, path } : item)));
+      log(t.app.saved(path));
+      toast(t.app.saved(file.name), 'success');
+    } catch (error) {
+      const message = errorMessage(error);
+      log(t.app.saveError(message));
+      toast(t.app.saveError(message), 'error');
+    }
+  }, [files, log, toast, t]);
+
+  const deleteFile = useCallback((index: number) => {
+    const file = files[index];
+    if (!file) return;
+    setFiles(prev => prev.filter((_, i) => i !== index));
+    setActiveFile(current => {
+      if (current === index) return files.length > 1 ? Math.min(index, files.length - 2) : null;
+      if (current !== null && current > index) return current - 1;
+      return current;
+    });
+    log(t.app.fileClosed(file.name));
+  }, [files, log, t]);
+
+  const renameFile = useCallback((index: number, name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const finalName = trimmed.toLowerCase().endsWith('.py') ? trimmed : `${trimmed}.py`;
+    if (files.some((file, i) => i !== index && file.name.toLowerCase() === finalName.toLowerCase())) {
+      toast(t.app.fileExists(finalName), 'error');
+      return;
+    }
+    setFiles(prev => prev.map((file, i) => (i === index ? { ...file, name: finalName } : file)));
+    log(t.app.fileRenamed(finalName));
+  }, [files, log, toast, t]);
+
+  const updateContent = useCallback((index: number, content: string) => {
+    setFiles(prev => prev.map((file, i) => (i === index ? { ...file, content } : file)));
+  }, []);
+
+  const replCommand = useCallback(async (code: string) => {
+    try {
+      return await api.replCommand(code);
+    } catch (error) {
+      throw new Error(errorMessage(error));
+    }
+  }, []);
+
+  const clearConsole = useCallback(() => setConsoleMsgs([]), []);
+  const navigate = useCallback((next: View) => setView(next), []);
+
+  const firmwareDone = useCallback(
+    (message: string) => {
+      log(message);
+      toast(message, 'success');
+    },
+    [log, toast]
+  );
+
+  const firmwareError = useCallback(
+    (message: string) => toast(t.app.firmwareError(message), 'error'),
+    [toast, t]
+  );
+
+  return (
+    <div className="app">
+      <div className="toast-container">
+        {toasts.map(t => (
+          <div key={t.id} className={`toast toast-${t.type}`}>
+            <span className="toast-icon">
+              {t.type === 'success' && <CheckCircle2 size={16} />}
+              {t.type === 'error' && <AlertCircle size={16} />}
+              {t.type === 'info' && <Info size={16} />}
+            </span>
+            <span>{t.msg}</span>
+          </div>
+        ))}
+      </div>
+
+      {view === 'main' && (
+        <MainMenu
+          onNavigate={navigate}
+          connected={connected}
+          hubType={localizeBackendMessage(hubType, settings.lang)}
+          hubDetails={hubDetails}
+          lang={settings.lang}
+        />
+      )}
+      {view === 'workspace' && (
+        <Workspace
+          lang={settings.lang}
+          theme={settings.theme}
+          connected={connected}
+          hubType={localizeBackendMessage(hubType, settings.lang)}
+          hubDetails={hubDetails}
+          files={files}
+          activeFile={activeFile}
+          consoleMsgs={consoleMsgs}
+          onClearConsole={clearConsole}
+          onActiveFileChange={setActiveFile}
+          onNavigateBack={() => navigate('main')}
+          onLog={log}
+          onScanHubs={scanHubs}
+          onConnectHub={connectHub}
+          onDisconnectHub={disconnectHub}
+          onCompileCode={compileCode}
+          onUploadCode={uploadCode}
+          onStopProgram={stopProgram}
+          onCreateFile={createFile}
+          onImportFiles={importFiles}
+          onSaveFile={saveFile}
+          onDeleteFile={deleteFile}
+          onRenameFile={renameFile}
+          onUpdateContent={updateContent}
+          onReplCommand={replCommand}
+        />
+      )}
+      {view === 'race' && (
+        <Race
+          lang={settings.lang}
+          telemetryEnabled={telemetryEnabled}
+          telemetry={telemetry}
+          onGetTelemetry={getTelemetry}
+          onNavigateBack={() => navigate('main')}
+          onLog={log}
+        />
+      )}
+      {view === 'mpy' && (
+        <RunMpy
+          lang={settings.lang}
+          connected={connected}
+          hubType={localizeBackendMessage(hubType, settings.lang)}
+          consoleMsgs={consoleMsgs}
+          onNavigateBack={() => navigate('main')}
+          onLog={log}
+          onPickFile={pickMpyFile}
+          onInspect={inspectMpyFile}
+          onRun={runMpyFile}
+          onStop={stopProgram}
+        />
+      )}
+      {view === 'settings' && (
+        <Settings
+          settings={settings}
+          onSettingsChange={setSettings}
+          onNavigateBack={() => navigate('main')}
+          onOpenFirmwareWizard={() => setFirmwareWizardOpen(true)}
+          onLog={log}
+        />
+      )}
+      {firmwareWizardOpen && (
+        <FirmwareWizard
+          lang={settings.lang}
+          onClose={() => setFirmwareWizardOpen(false)}
+          onDone={firmwareDone}
+          onError={firmwareError}
+        />
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // Модель по умолчанию можно задать здесь, например:
+  // "model": "anthropic/claude-sonnet-5-5",
+  "formatter": true,
+  "watcher": {
+    "ignore": ["dist/**", "src-tauri/target/**", "src-tauri/gen/**", "node_modules/**"]
+  },
+  "permissions": [
+    { "action": "shell", "resource": "git push *", "effect": "ask" }
+  ]
+}
