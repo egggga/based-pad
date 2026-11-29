@@ -16,12 +16,19 @@ npm run test:rust      # тесты Rust-бэкенда
 
 ## Сборка Windows через GitHub
 
-Workflow `.github/workflows/windows-offline.yml` собирает один NSIS-инсталлятор `based-pad-betaV3.05_*_x64-setup.exe` на `windows-latest`.
+Workflow `.github/workflows/windows-offline.yml` собирает **два** NSIS-инсталлятора на `windows-latest`:
 
-- В `tauri.conf.json` включён `webviewInstallMode: offlineInstaller`: WebView2 встроен в инсталлятор, поэтому после скачивания интернет не нужен. Размер будет около 130–150 МБ.
-- Запуск: `Actions → Build Windows offline installer → Run workflow`, либо push тега `v3.0.5-win1` (инсталлятор также прикрепится к GitHub Release).
-- Готовый файл из артефакта job'а: `src-tauri/target/release/bundle/nsis/*.exe`.
-- Инсталлятор не подписан, поэтому Windows может показать SmartScreen: «Подробнее» → «Выполнить в любом случае».
+| Файл в Release | Режим WebView2 | Размер `.exe` | Когда нужен интернет |
+|---|---|---:|---|
+| `based-pad-betaV3.05_3.0.5_x64-setup-offline.exe` | `offlineInstaller` | ~305 МБ | Never: WebView2 целиком внутри |
+| `based-pad-betaV3.05_3.0.5_x64-setup-slim.exe` | `embedBootstrapper` | ~20–30 МБ | Только при установке, если WebView2 ещё не стоит (~294 МБ); если уже стоит — ничего не качает |
+
+Внутри обоих инсталляторов видимое имя остаётся ровно `based-pad-betaV3.05`. Различаются только имена файлов.
+
+- Запуск: `Actions → Build Windows installers (offline + slim) → Run workflow`, либо push тега `v3.0.5-slim` (оба инсталлятора прикрепляются к GitHub Release).
+- Готовые файлы лежат в артефактах `based-pad-betaV3.05-windows-x64-offline` и `based-pad-betaV3.05-windows-x64-slim`.
+- Что выбрать: нужен гарантированно один файл и установка без сети — берите `offline`; есть интернет и важен маленький файл — берите `slim`.
+- Инсталляторы не подписаны, поэтому Windows может показать SmartScreen: «Подробнее» → «Выполнить в любом случае».
 - В собранной версии раздел «Программирование» пустой: пользовательские файлы не встраиваются и старые проекты с этого компьютера не загружаются.
 
 Локально на macOS Windows-инсталлятор не собрать: нужна Windows-машина или GitHub Actions.
@@ -36,6 +43,8 @@ git commit -m "based-pad-betaV3.05"
 git push -u origin main
 git tag v3.0.5-win1
 git push origin v3.0.5-win1
+git tag v3.0.5-slim
+git push origin v3.0.5-slim
 ```
 
 `.gitignore` уже исключает `node_modules/`, `dist/`, `src-tauri/target/` и `src-tauri/gen/`.

@@ -28,3 +28,10 @@ nusb = "0.2.9"
 serialport = { version = "4.10.1", default-features = false }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 sha2 = "0.10"
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1
+opt-level = "s"
+panic = "abort"

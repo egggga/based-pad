@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "build:windows": "tauri build --bundles nsis",
+    "build:windows:slim": "tauri build --bundles nsis --config src-tauri/tauri.slim.conf.json",
     "typecheck": "tsc --noEmit",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml"
   },
