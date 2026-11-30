@@ -1142,8 +1142,22 @@ async fn write_program_meta(
         .map_err(|err| format!("Не удалось записать метаданные программы: {err}"))
 }
 
+fn wrap_single_mpy_as_multi(program: &[u8]) -> Vec<u8> {
+    let name = b"__main__\0";
+    let mut wrapped = Vec::with_capacity(4 + name.len() + program.len());
+    wrapped.extend_from_slice(&(program.len() as u32).to_le_bytes());
+    wrapped.extend_from_slice(name);
+    wrapped.extend_from_slice(program);
+    wrapped
+}
+
 async fn run_mpy_bytes(bytes: &[u8], name: &str, state: &HubState) -> Result<MpyRunResult, String> {
     let info = inspect_mpy_bytes(bytes)?;
+    let program = if info.format == "mpy6" {
+        wrap_single_mpy_as_multi(bytes)
+    } else {
+        bytes.to_vec()
+    };
     let peripheral = connected_peripheral(state)?;
     let protocol = *lock(&state.protocol)?;
     if protocol < (1, 2) {
@@ -1156,10 +1170,10 @@ async fn run_mpy_bytes(bytes: &[u8], name: &str, state: &HubState) -> Result<Mpy
         );
     }
     let max_program = *lock(&state.max_user_program_size)?;
-    if max_program > 0 && bytes.len() > max_program {
+    if max_program > 0 && program.len() > max_program {
         return Err(format!(
             "Программа слишком большая: {} байт, хаб допускает {} байт",
-            bytes.len(),
+            program.len(),
             max_program
         ));
     }
@@ -1187,7 +1201,7 @@ async fn run_mpy_bytes(bytes: &[u8], name: &str, state: &HubState) -> Result<Mpy
     // Процедура загрузки из pybricksdev: meta(0) → user RAM → meta(size) → start.
     write_program_meta(&peripheral, &characteristic, 0).await?;
     let payload_size = max_write.saturating_sub(5).max(1);
-    for (index, chunk) in bytes.chunks(payload_size).enumerate() {
+    for (index, chunk) in program.chunks(payload_size).enumerate() {
         let mut packet = Vec::with_capacity(5 + chunk.len());
         packet.push(CMD_WRITE_USER_RAM);
         packet.extend_from_slice(&((index * payload_size) as u32).to_le_bytes());
@@ -1197,7 +1211,7 @@ async fn run_mpy_bytes(bytes: &[u8], name: &str, state: &HubState) -> Result<Mpy
             .await
             .map_err(|err| format!("Не удалось загрузить программу в хаб: {err}"))?;
     }
-    write_program_meta(&peripheral, &characteristic, bytes.len()).await?;
+    write_program_meta(&peripheral, &characteristic, program.len()).await?;
     let num_slots = *lock(&state.num_slots)?;
     let start_packet = if num_slots > 0 {
         vec![CMD_START_USER_PROGRAM, 0]
@@ -1445,5 +1459,16 @@ mod tests {
         assert_eq!(info.modules, vec!["__main__"]);
 
         assert!(inspect_mpy_bytes(b"not an mpy file").is_err());
+    }
+
+    #[test]
+    fn wraps_single_mpy_as_multimpy() {
+        let single = b"M\x06\x01\x02\x03\x04";
+        let wrapped = super::wrap_single_mpy_as_multi(single);
+        let info = inspect_mpy_bytes(&wrapped).expect("wrapped mpy");
+        assert_eq!(info.format, "multi-mpy6");
+        assert_eq!(info.modules, vec!["__main__"]);
+        assert_eq!(&wrapped[4..13], b"__main__\0");
+        assert_eq!(&wrapped[13..], single);
     }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "based-pad"
-version = "3.0.10"
+version = "3.0.11"
 description = "based-pad-betaV3.09"
 authors = ["you"]
 edition = "2021"
