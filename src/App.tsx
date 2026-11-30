@@ -15,9 +15,13 @@ import { normalizeTelemetry } from './lib/telemetry';
 import { loadProject, makeFile, saveProject } from './lib/project';
 import type {
   AppSettings,
+  ConnectMode,
+  ConnectReport,
   HubDetails,
   HubFile,
   HubInfo,
+  ScanMode,
+  ScanReport,
   SupportEvent,
   Telemetry,
   Toast,
@@ -76,42 +80,91 @@ export default function App() {
     ]);
   }, []);
 
-  const scanHubs = useCallback(async (): Promise<HubInfo[]> => {
-    try {
-      const hubs = await api.scanHubs();
-      hubsRef.current = hubs;
-      log(t.app.hubFound(hubs.length));
-      supportEvent('scan.done', String(hubs.length));
-      return hubs;
-    } catch (error) {
-      const message = errorMessage(error);
-      log(t.app.scanError(message));
-      toast(t.app.scanError(message), 'error');
-      return [];
-    }
-  }, [log, supportEvent, toast, t]);
+  const emptyScanReport = useCallback(
+    (mode: ScanMode): ScanReport => ({
+      mode,
+      adapter: 'unknown',
+      elapsedMs: 0,
+      rawCount: 0,
+      acceptedCount: 0,
+      hubs: [],
+      rejected: [],
+    }),
+    []
+  );
 
-  const connectHub = useCallback(async (id: string): Promise<boolean> => {
-    try {
-      await api.connectHub(id);
-      const details = await api.hubDetails();
-      const name = details.name || hubsRef.current.find(hub => hub.id === id)?.name || id;
-      setConnected(true);
-      setHubType(details.hubType);
-      setHubDetails(details);
-      supportEvent('hub.connected', details.hubType);
-      log(
-        `${t.app.connected(name)} (${details.hubType}), ${t.workspace.firmware.toLowerCase()} ${details.firmware}, ${t.workspace.protocol.toLowerCase()} ${details.protocol}`
-      );
-      toast(t.app.connected(details.hubType), 'success');
-      return true;
-    } catch (error) {
-      const message = errorMessage(error);
-      log(t.app.connectError(message));
-      toast(t.app.connectError(message), 'error');
-      return false;
-    }
-  }, [log, supportEvent, toast, t]);
+  const scanHubs = useCallback(
+    async (mode: ScanMode): Promise<ScanReport> => {
+      try {
+        const report = await api.scanHubs(mode);
+        hubsRef.current = report.hubs;
+        log(t.app.hubFound(report.hubs.length));
+        log(
+          `[scan] mode=${report.mode} adapter=${report.adapter} raw=${report.rawCount} accepted=${report.acceptedCount} elapsed=${report.elapsedMs}ms`
+        );
+        for (const hub of report.hubs) {
+          log(
+            `[scan] ${hub.id} name="${hub.name}" rssi=${hub.rssi ?? 'n/a'} services=${hub.services.join(',') || '-'} accepted=${hub.accepted} reason="${hub.reason}"`
+          );
+        }
+        for (const rejected of report.rejected) {
+          log(`[scan:reject] ${rejected.address} name="${rejected.name}" reason="${rejected.reason}"`);
+        }
+        supportEvent(
+          'scan.done',
+          `mode=${report.mode} raw=${report.rawCount} accepted=${report.acceptedCount}`
+        );
+        return report;
+      } catch (error) {
+        const message = errorMessage(error);
+        log(t.app.scanError(message));
+        toast(t.app.scanError(message), 'error');
+        return emptyScanReport(mode);
+      }
+    },
+    [emptyScanReport, log, supportEvent, toast, t]
+  );
+
+  const connectHub = useCallback(
+    async (id: string, mode: ConnectMode): Promise<ConnectReport | null> => {
+      try {
+        const report =
+          mode === 'address' ? await api.connectHubAddress(id) : await api.connectHub(id, mode);
+        for (const item of report.steps) {
+          log(
+            `[connect:${report.mode}] attempt=${item.attempt} stage=${item.stage} ${item.ok ? 'ok' : 'fail'} ${item.detail}`
+          );
+        }
+        supportEvent(
+          report.ok ? 'hub.connected' : 'hub.connectFailed',
+          `mode=${report.mode} steps=${report.steps.map(item => `${item.stage}:${item.ok ? 1 : 0}`).join(',')}`
+        );
+        if (!report.ok || report.error) {
+          const message = report.error ?? t.workspace.connectFailed;
+          log(t.app.connectError(message));
+          toast(t.app.connectError(message), 'error');
+          return report;
+        }
+
+        const details = await api.hubDetails();
+        const name = details.name || hubsRef.current.find(hub => hub.id === id)?.name || id;
+        setConnected(true);
+        setHubType(details.hubType);
+        setHubDetails(details);
+        log(
+          `${t.app.connected(name)} (${details.hubType}), ${t.workspace.firmware.toLowerCase()} ${details.firmware}, ${t.workspace.protocol.toLowerCase()} ${details.protocol}`
+        );
+        toast(t.app.connected(details.hubType), 'success');
+        return report;
+      } catch (error) {
+        const message = errorMessage(error);
+        log(t.app.connectError(message));
+        toast(t.app.connectError(message), 'error');
+        return null;
+      }
+    },
+    [log, supportEvent, toast, t]
+  );
 
   const disconnectHub = useCallback(async () => {
     try {

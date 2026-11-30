@@ -1004,6 +1004,35 @@ input:focus-visible {
 .signal-bars small { margin-left: 6px; align-self: center; font-size: 10px; color: var(--text-secondary); }
 .hub-rssi { min-width: 110px; }
 .field-hint { margin-top: 6px; font-size: 11px; color: var(--text-secondary); }
+.scan-mode-row, .connect-mode-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.connect-mode-row > span { font-size: 11px; color: var(--text-secondary); margin-right: 2px; }
+.mode-btn {
+  padding: 5px 9px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+.mode-btn:hover:not(:disabled) { border-color: var(--accent-blue); color: var(--text-primary); }
+.mode-btn.active { border-color: var(--accent-green); color: var(--accent-green); background: rgba(63,185,80,.1); }
+.mode-btn:disabled { opacity: .5; cursor: not-allowed; }
+.scan-summary { margin: -6px 0 10px; font-size: 11px; color: var(--text-secondary); }
+.address-connect { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.address-connect label { font-size: 11px; color: var(--text-secondary); white-space: nowrap; }
+.address-connect input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+.address-connect input::placeholder { color: var(--text-secondary); opacity: .7; }
 
 /* Terminal redesign */
 .terminal-header { padding: 0 10px; gap: 8px; }

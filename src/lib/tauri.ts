@@ -4,14 +4,17 @@ import { open, save } from '@tauri-apps/plugin-dialog';
 import { labels } from './i18n';
 import type { Lang } from './i18n';
 import type {
+  ConnectMode,
+  ConnectReport,
   DiagnosticsSnapshot,
   EmbeddedFirmware,
   FirmwareProgress,
   HubDetails,
   HubFile,
-  HubInfo,
   MpyInfo,
   MpyRunResult,
+  ScanMode,
+  ScanReport,
 } from '../types';
 
 let dialogLang: Lang = 'ru';
@@ -94,9 +97,13 @@ export const dialogs = {
 };
 
 export const api = {
-  scanHubs: () => invoke<HubInfo[]>('scan_hubs'),
+  scanHubs: (mode: ScanMode) => invoke<ScanReport>('scan_hubs', { mode }),
 
-  connectHub: (hubId: string) => invoke<void>('connect_hub', { hubId }),
+  connectHub: (hubId: string, mode: ConnectMode) =>
+    invoke<ConnectReport>('connect_hub', { hubId, mode }),
+
+  connectHubAddress: (address: string) =>
+    invoke<ConnectReport>('connect_hub_address', { address }),
 
   hubDetails: () => invoke<HubDetails>('hub_details'),
 

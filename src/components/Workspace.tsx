@@ -27,7 +27,16 @@ import '../lib/monaco';
 import { monacoTheme } from '../lib/monaco';
 import { HUB_TYPES, matchesHubType } from '../lib/hubs';
 import type { HubType } from '../lib/hubs';
-import type { AppTheme, HubDetails, HubFile, HubInfo } from '../types';
+import type {
+  AppTheme,
+  ConnectMode,
+  ConnectReport,
+  HubDetails,
+  HubFile,
+  HubInfo,
+  ScanMode,
+  ScanReport,
+} from '../types';
 
 interface WorkspaceProps {
   lang: Lang;
@@ -42,8 +51,8 @@ interface WorkspaceProps {
   onActiveFileChange: (idx: number) => void;
   onNavigateBack: () => void;
   onLog: (msg: string) => void;
-  onScanHubs: () => Promise<HubInfo[]>;
-  onConnectHub: (id: string) => Promise<boolean>;
+  onScanHubs: (mode: ScanMode) => Promise<ScanReport>;
+  onConnectHub: (id: string, mode: ConnectMode) => Promise<ConnectReport | null>;
   onDisconnectHub: () => Promise<void>;
   onCompileCode: (code: string) => Promise<string>;
   onUploadCode: (code: string) => Promise<void>;
@@ -81,7 +90,12 @@ export default function Workspace({
   const [scanStep, setScanStep] = useState<'type' | 'device'>('type');
   const [selectedType, setSelectedType] = useState<HubType | null>(null);
   const [scanning, setScanning] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+  const [scanMode, setScanMode] = useState<ScanMode>('strict');
+  const [connectMode, setConnectMode] = useState<ConnectMode>('normal');
+  const [lastScan, setLastScan] = useState<ScanReport | null>(null);
   const [scanResults, setScanResults] = useState<HubInfo[]>([]);
+  const [addressInput, setAddressInput] = useState('');
   const [showNew, setShowNew] = useState(false);
   const [newName, setNewName] = useState('main.py');
   const [terminalCollapsed, setTerminalCollapsed] = useState(false);
@@ -106,25 +120,34 @@ export default function Workspace({
     setScanStep('type');
     setSelectedType(null);
     setScanResults([]);
+    setLastScan(null);
     setScanning(false);
+    setConnecting(false);
     setStatusOpen(false);
+  };
+
+  const runScan = async (mode: ScanMode, hubName?: string) => {
+    setScanMode(mode);
+    setScanning(true);
+    setScanResults([]);
+    onLog(t.logSearching(hubName ?? selectedType?.name ?? t.connectTitle));
+    const report = await onScanHubs(mode);
+    setLastScan(report);
+    setScanResults(report.hubs);
+    setScanning(false);
   };
 
   const selectType = async (type: HubType) => {
     setSelectedType(type);
     setScanStep('device');
-    setScanning(true);
-    setScanResults([]);
-    onLog(t.logSearching(type.name));
-    setScanResults(await onScanHubs());
-    setScanning(false);
+    await runScan('strict', type.name);
   };
 
-  const connect = async (id: string) => {
-    setScanning(true);
-    const ok = await onConnectHub(id);
-    setScanning(false);
-    if (ok) {
+  const connect = async (id: string, mode: ConnectMode) => {
+    setConnecting(true);
+    const report = await onConnectHub(id, mode);
+    setConnecting(false);
+    if (report?.ok) {
       setShowConnect(false);
       setScanStep('type');
       setSelectedType(null);
@@ -197,14 +220,19 @@ export default function Workspace({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeFile, connected, onSaveFile, handleRun, t]);
 
-  const visibleHubs = selectedType
-    ? scanResults.filter(
-        hub =>
-          matchesHubType(hub.name, hub.hubType, selectedType) ||
-          hub.hubTypeId === selectedType.id ||
-          (selectedType.id === 'primehub' && hub.hubTypeId === 'unknown' && /spike/i.test(hub.name))
-      )
-    : [];
+  const visibleHubs =
+    scanMode === 'wide'
+      ? scanResults
+      : selectedType
+        ? scanResults.filter(
+            hub =>
+              matchesHubType(hub.name, hub.hubType, selectedType) ||
+              hub.hubTypeId === selectedType.id ||
+              (selectedType.id === 'primehub' &&
+                hub.hubTypeId === 'unknown' &&
+                /spike/i.test(hub.name))
+          )
+        : [];
 
   return (
     <div id="workspace-view" className="view active">
@@ -527,8 +555,50 @@ export default function Workspace({
                   <HubGlyph id={selectedType?.id ?? ''} size={28} />
                   <span>{selectedType?.name}</span>
                 </div>
+                <div className="scan-mode-row" role="group" aria-label={t.scanModeLabel}>
+                  <button
+                    type="button"
+                    className={`mode-btn ${scanMode === 'strict' ? 'active' : ''}`}
+                    onClick={() => void runScan('strict')}
+                    disabled={scanning || connecting}
+                  >
+                    {t.scanStrict}
+                  </button>
+                  <button
+                    type="button"
+                    className={`mode-btn ${scanMode === 'wide' ? 'active' : ''}`}
+                    onClick={() => void runScan('wide')}
+                    disabled={scanning || connecting}
+                  >
+                    {t.scanWide}
+                  </button>
+                </div>
                 <div id="scan-status">
-                  {scanning ? t.searching : t.found(visibleHubs.length)}
+                  {connecting ? t.connecting : scanning ? t.searching : t.found(visibleHubs.length)}
+                </div>
+                {lastScan && !scanning && (
+                  <div className="scan-summary">
+                    {t.scanSummary(lastScan.rawCount, lastScan.acceptedCount, lastScan.adapter)}
+                  </div>
+                )}
+                <div className="connect-mode-row" role="group" aria-label={t.connectModeLabel}>
+                  <span>{t.connectModeLabel}</span>
+                  <button
+                    type="button"
+                    className={`mode-btn ${connectMode === 'normal' ? 'active' : ''}`}
+                    onClick={() => setConnectMode('normal')}
+                    disabled={scanning || connecting}
+                  >
+                    {t.connectNormal}
+                  </button>
+                  <button
+                    type="button"
+                    className={`mode-btn ${connectMode === 'aggressive' ? 'active' : ''}`}
+                    onClick={() => setConnectMode('aggressive')}
+                    disabled={scanning || connecting}
+                  >
+                    {t.connectAggressive}
+                  </button>
                 </div>
                 <div id="scan-list">
                   {visibleHubs.map(hub => (
@@ -536,16 +606,26 @@ export default function Workspace({
                       key={hub.id}
                       type="button"
                       className="scan-item hub-scan-item"
-                      onClick={() => void connect(hub.id)}
-                      disabled={scanning}
+                      onClick={() => void connect(hub.id, connectMode)}
+                      disabled={scanning || connecting}
                     >
                       <span>
                         <strong>{hub.name}</strong>
                         <small>{hub.hubType}</small>
+                        {scanMode === 'wide' && (
+                          <small>
+                            {hub.accepted ? t.accepted : t.rejected}: {hub.reason}
+                          </small>
+                        )}
+                        {scanMode === 'wide' && (
+                          <small>{hub.services.join(', ') || t.noServices}</small>
+                        )}
                       </span>
                       <span className="hub-rssi">
                         <SignalBars rssi={hub.rssi} unknownLabel={t.rssiUnknown} />
-                        <span className="connect-link">{t.connectLink}</span>
+                        <span className="connect-link">
+                          {connecting ? t.connectingShort : t.connectLink}
+                        </span>
                       </span>
                     </button>
                   ))}
@@ -553,6 +633,24 @@ export default function Workspace({
                   {!scanning && visibleHubs.length === 0 && (
                     <div className="scan-empty">{t.noDevices}</div>
                   )}
+                </div>
+                <div className="address-connect">
+                  <label htmlFor="hub-address">{t.addressTitle}</label>
+                  <input
+                    id="hub-address"
+                    value={addressInput}
+                    onChange={event => setAddressInput(event.target.value)}
+                    placeholder="AA:BB:CC:DD:EE:FF"
+                    spellCheck={false}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={!addressInput.trim() || scanning || connecting}
+                    onClick={() => void connect(addressInput.trim(), 'address')}
+                  >
+                    {t.connectByAddress}
+                  </button>
                 </div>
               </>
             )}

@@ -20,6 +20,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             hub::scan_hubs,
             hub::connect_hub,
+            hub::connect_hub_address,
             hub::hub_details,
             hub::disconnect_hub,
             compile_code,

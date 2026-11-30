@@ -46,12 +46,50 @@ export interface HubFile {
   content: string;
 }
 
+export type ScanMode = 'strict' | 'wide';
+export type ConnectMode = 'normal' | 'aggressive' | 'address';
+
 export interface HubInfo {
   id: string;
   name: string;
   hubType: string;
   hubTypeId: string;
   rssi: number | null;
+  services: string[];
+  hasPybricksService: boolean;
+  accepted: boolean;
+  reason: string;
+}
+
+export interface ScanRejection {
+  address: string;
+  name: string;
+  reason: string;
+}
+
+export interface ScanReport {
+  mode: ScanMode;
+  adapter: string;
+  elapsedMs: number;
+  rawCount: number;
+  acceptedCount: number;
+  hubs: HubInfo[];
+  rejected: ScanRejection[];
+}
+
+export interface ConnectStep {
+  stage: string;
+  attempt: number;
+  ok: boolean;
+  detail: string;
+}
+
+export interface ConnectReport {
+  ok: boolean;
+  mode: ConnectMode;
+  hubId: string;
+  steps: ConnectStep[];
+  error: string | null;
 }
 
 export interface HubDetails {
@@ -60,6 +98,7 @@ export interface HubDetails {
   protocol: string;
   firmware: string;
   hasRepl: boolean;
+  numSlots: number;
 }
 
 /** Одна встроенная в приложение официальная прошивка Pybricks v4.1.3. */

@@ -1,7 +1,8 @@
 use btleplug::api::{Central, CharPropFlags, Manager as _, Peripheral as _, ScanFilter, WriteType};
 use btleplug::platform::{Manager, Peripheral};
 use futures::StreamExt;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::cmp::Ordering;
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -34,12 +35,75 @@ const EVENT_WRITE_APP_DATA: u8 = 2;
 const CAP_HAS_REPL: u32 = 1 << 0;
 const CAP_MULTI_MPY6: u32 = 1 << 1;
 const CAP_MULTI_MPY6_NATIVE: u32 = 1 << 2;
+// USER_PROG_FORMAT_MULTI_MPY_V6_3_NATIVE, Pybricks protocol v1.5+.
+const CAP_MULTI_MPY_V6_3_NATIVE: u32 = 1 << 5;
 
-const SCAN_SECONDS: u64 = 2;
+const SCAN_SECONDS: u64 = 5;
 // WinRT может бесконечно ждать подключение, если хаб уже занят другим приложением.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const AGGRESSIVE_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const STDOUT_LIMIT: usize = 16 * 1024;
 const APP_DATA_LIMIT: usize = 64 * 1024;
+
+/// Как сканировать эфир. `wide` намеренно показывает все BLE-устройства —
+/// это диагностический режим, который отвечает на вопрос «видит ли Windows хаб».
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ScanMode {
+    #[default]
+    Strict,
+    Wide,
+}
+
+/// Стратегия подключения. Выбирается кнопками в UI: если одна не сработала,
+/// пользователь может попробовать другую без пересборки приложения.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ConnectMode {
+    #[default]
+    Normal,
+    Aggressive,
+    Address,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanRejection {
+    pub address: String,
+    pub name: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanReport {
+    pub mode: ScanMode,
+    pub adapter: String,
+    pub elapsed_ms: u64,
+    pub raw_count: usize,
+    pub accepted_count: usize,
+    pub hubs: Vec<HubInfo>,
+    pub rejected: Vec<ScanRejection>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectStep {
+    pub stage: String,
+    pub attempt: u8,
+    pub ok: bool,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectReport {
+    pub ok: bool,
+    pub mode: ConnectMode,
+    pub hub_id: String,
+    pub steps: Vec<ConnectStep>,
+    pub error: Option<String>,
+}
 
 #[derive(Default)]
 pub struct HubState {
@@ -56,9 +120,13 @@ pub struct HubState {
     pub max_user_program_size: Arc<Mutex<usize>>,
     /// Флаги возможностей хаба из характеристики capabilities.
     pub capabilities: Arc<Mutex<u32>>,
+    /// Число слотов пользовательских программ из capabilities v1.5+.
+    pub num_slots: Arc<Mutex<u8>>,
     pub has_repl: Arc<Mutex<bool>>,
     pub repl_started: Arc<Mutex<bool>>,
-    /// Хабы, найденные последним сканированием: id -> (Peripheral, HubInfo).
+    /// Поколение фонового task notifications: инкремент отменяет старый task.
+    pub notification_generation: Arc<Mutex<u64>>,
+    /// Хабы, найденные последним сканированием: normalised id -> (Peripheral, HubInfo).
     pub discovered: Arc<Mutex<HashMap<String, (Peripheral, HubInfo)>>>,
 }
 
@@ -71,6 +139,13 @@ pub struct HubInfo {
     pub hub_type: String,
     pub hub_type_id: String,
     pub rssi: Option<i16>,
+    /// advertise- UUID сервисов в шестнадцатеричном виде.
+    pub services: Vec<String>,
+    pub has_pybricks_service: bool,
+    /// Прошёл ли кандидат строгую проверку Pybricks.
+    pub accepted: bool,
+    /// Почему принят или отсеян. Без путей и исходников пользователя.
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -81,6 +156,7 @@ pub struct HubDetails {
     pub protocol: String,
     pub firmware: String,
     pub has_repl: bool,
+    pub num_slots: u8,
 }
 
 fn lock<T>(value: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>, String> {
@@ -150,28 +226,29 @@ fn parse_version(value: &str) -> (u32, u32) {
         .trim()
         .split('.')
         .take(2)
-        .filter_map(|part| part.parse().ok())
+        .map(|part| part.parse().unwrap_or(0))
         .collect();
     match parts.as_slice() {
         [major, minor] => (*major, *minor),
         [major] => (*major, 0),
-        _ => (1, 0),
+        _ => (0, 0),
     }
 }
 
-/// Все хабы с прошивкой Pybricks advertise один и тот же сервис — этого достаточно,
-/// чтобы поддержать любую модель без списка имён.
-fn is_pybricks(name: &str, services: &[Uuid]) -> bool {
-    if services.contains(&PYBRICKS_SERVICE_UUID) {
-        return true;
-    }
-    // fallback на macOS, где UUID сервисов не всегда есть в advertisement data
+fn has_pybricks_service(services: &[Uuid]) -> bool {
+    services.contains(&PYBRICKS_SERVICE_UUID)
+}
+
+/// fallback только для диагностики: в строгом режиме одного имени недостаточно.
+fn looks_like_pybricks_name(name: &str) -> bool {
     let lower = name.to_lowercase();
     lower.contains("pybricks")
         || [
+            "boost move hub",
+            "move hub",
+            "boost hub",
             "technic hub",
             "city hub",
-            "boost hub",
             "prime hub",
             "inventor hub",
             "essential hub",
@@ -182,11 +259,56 @@ fn is_pybricks(name: &str, services: &[Uuid]) -> bool {
         .any(|part| lower.contains(part))
 }
 
-/// Разбор характеристики capabilities: max write size (u16), флаги (u32),
-/// максимальный размер пользовательской программы (u32, с v1.2.0).
-fn parse_capabilities(data: &[u8]) -> (usize, u32, usize) {
+/// Официальный pybricksdev принимает устройство только когда в advertisement
+/// есть service UUID и уже получено local_name из SCAN_RSP.
+fn evaluate_candidate(raw_name: Option<&str>, services: &[Uuid]) -> (bool, String) {
+    let service = has_pybricks_service(services);
+    let name = raw_name.unwrap_or("").trim();
+    let name_ok = !name.is_empty();
+    let by_name = name_ok && looks_like_pybricks_name(name);
+
+    if service && name_ok {
+        (true, "service UUID + local_name".to_string())
+    } else if service {
+        (
+            false,
+            "service UUID есть, но local_name ещё не получен (SCAN_RSP)".to_string(),
+        )
+    } else if by_name {
+        (
+            false,
+            "имя похоже на Pybricks, но service UUID в advertisement отсутствует".to_string(),
+        )
+    } else {
+        (
+            false,
+            "нет service UUID, имя не похоже на Pybricks".to_string(),
+        )
+    }
+}
+
+/// WinRT иногда отдаёт один адрес в разных строковых форматах.
+fn normalize_id(address: &str) -> String {
+    address
+        .chars()
+        .filter(|c| !matches!(c, ':' | '-' | ' '))
+        .collect::<String>()
+        .to_uppercase()
+}
+
+/// Чем «лучше» запись для одного физического хаба, тем приоритетнее она в UI.
+fn hub_score(info: &HubInfo) -> (u8, u8, i16) {
+    (
+        u8::from(info.has_pybricks_service),
+        u8::from(info.name != "Pybricks Hub"),
+        info.rssi.unwrap_or(i16::MIN),
+    )
+}
+
+/// Разбор capabilities v1.2 (10 bytes) и v1.5+ (11 bytes с num_slots).
+fn parse_capabilities(data: &[u8]) -> (usize, u32, usize, u8) {
     if data.len() < 6 {
-        return (20, 0, 0);
+        return (20, 0, 0, 0);
     }
     let max_write = u16::from_le_bytes([data[0], data[1]]) as usize;
     let flags = u32::from_le_bytes([data[2], data[3], data[4], data[5]]);
@@ -195,10 +317,12 @@ fn parse_capabilities(data: &[u8]) -> (usize, u32, usize) {
     } else {
         0
     };
+    let num_slots = if data.len() >= 11 { data[10] } else { 0 };
     (
         if max_write > 1 { max_write } else { 20 },
         flags,
         max_program,
+        num_slots,
     )
 }
 
@@ -297,7 +421,12 @@ fn inspect_mpy_bytes(program: &[u8]) -> Result<MpyInfo, String> {
 }
 
 async fn find_adapter() -> Result<btleplug::platform::Adapter, String> {
-    let manager = Manager::new().await.map_err(|err| err.to_string())?;
+    let manager = Manager::new().await.map_err(|err| match err {
+        btleplug::Error::PermissionDenied => {
+            "Доступ к Bluetooth запрещён в настройках конфиденциальности macOS. Разрешите доступ для приложения и перезапустите его.".to_string()
+        }
+        other => other.to_string(),
+    })?;
     let adapters = manager.adapters().await.map_err(|err| err.to_string())?;
     adapters
         .into_iter()
@@ -305,144 +434,328 @@ async fn find_adapter() -> Result<btleplug::platform::Adapter, String> {
         .ok_or_else(|| "Bluetooth-адаптер не найден".to_string())
 }
 
-async fn discover(state: &HubState) -> Result<Vec<HubInfo>, String> {
+async fn discover(mode: ScanMode, state: &HubState) -> Result<ScanReport, String> {
+    let started = Instant::now();
     let adapter = find_adapter().await?;
+    let adapter_label = adapter
+        .adapter_info()
+        .await
+        .unwrap_or_else(|_| "unknown".to_string());
+    let filter = match mode {
+        // Как в pybricksdev: фильтр уходит в сам сканер, а не применяется постфактум.
+        ScanMode::Strict => ScanFilter {
+            services: vec![PYBRICKS_SERVICE_UUID],
+        },
+        ScanMode::Wide => ScanFilter::default(),
+    };
     adapter
-        .start_scan(ScanFilter::default())
+        .start_scan(filter)
         .await
         .map_err(|err| format!("Не удалось начать сканирование: {err}"))?;
     time::sleep(Duration::from_secs(SCAN_SECONDS)).await;
 
-    let mut cache = HashMap::new();
     let peripherals = adapter.peripherals().await;
     let _ = adapter.stop_scan().await;
-
     let peripherals =
         peripherals.map_err(|err| format!("Не удалось получить список устройств: {err}"))?;
+
+    let mut cache: HashMap<String, (Peripheral, HubInfo)> = HashMap::new();
+    let mut rejected: Vec<ScanRejection> = Vec::new();
+    let mut raw_count = 0usize;
+
     for peripheral in peripherals {
         let Ok(Some(props)) = peripheral.properties().await else {
             continue;
         };
-        let name = props
-            .local_name
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| "Pybricks Hub".to_string());
-        if !is_pybricks(&name, &props.services) {
+        raw_count += 1;
+        let address = props.address.to_string();
+        let key = normalize_id(&address);
+        let raw_name = props.local_name.clone().unwrap_or_default();
+        let raw_name_ref = if raw_name.trim().is_empty() {
+            None
+        } else {
+            Some(raw_name.as_str())
+        };
+        let (accepted, reason) = evaluate_candidate(raw_name_ref, &props.services);
+
+        if !accepted && mode == ScanMode::Strict {
+            rejected.push(ScanRejection {
+                address,
+                name: raw_name,
+                reason,
+            });
             continue;
         }
-        let id = props.address.to_string();
-        let type_id = hub_type_from_name(&name);
+
+        let display_name = if raw_name.trim().is_empty() {
+            "Pybricks Hub".to_string()
+        } else {
+            raw_name.clone()
+        };
+        let type_id = if accepted {
+            hub_type_from_name(&display_name)
+        } else {
+            "unknown"
+        };
         let info = HubInfo {
-            id: id.clone(),
+            id: address.clone(),
             hub_type: hub_type_label(type_id).to_string(),
             hub_type_id: type_id.to_string(),
-            name,
+            name: display_name,
             rssi: props.rssi,
+            services: props.services.iter().map(Uuid::to_string).collect(),
+            has_pybricks_service: has_pybricks_service(&props.services),
+            accepted,
+            reason,
         };
-        cache.insert(id, (peripheral, info));
+
+        match cache.get(&key) {
+            Some((_, existing)) if hub_score(existing) >= hub_score(&info) => {
+                rejected.push(ScanRejection {
+                    address,
+                    name: raw_name,
+                    reason: "дубликат адреса, сохранена лучшая запись".to_string(),
+                });
+            }
+            _ => {
+                cache.insert(key, (peripheral, info));
+            }
+        }
     }
 
-    // Windows BLE может отдать один адрес дважды (устаревшая и свежая записи с разными
-    // именами). Сортировка по имени разносит такие записи, и dedup_by их не убирает —
-    // поэтому уникальность определяем по адресу, а не по соседству в списке.
-    let found = unique_hubs(cache.values().map(|(_, info)| info.clone()));
+    let mut hubs: Vec<HubInfo> = cache.values().map(|(_, info)| info.clone()).collect();
+    hubs.sort_by(|a, b| match hub_score(b).cmp(&hub_score(a)) {
+        Ordering::Equal => a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)),
+        other => other,
+    });
+    let accepted_count = hubs.iter().filter(|hub| hub.accepted).count();
     *lock(&state.discovered)? = cache;
-    Ok(found)
-}
 
-/// Оставляет по одной записи на BLE-адрес и возвращает стабильный порядок для UI.
-fn unique_hubs(entries: impl IntoIterator<Item = HubInfo>) -> Vec<HubInfo> {
-    let mut by_id: HashMap<String, HubInfo> = HashMap::new();
-    for info in entries {
-        by_id.entry(info.id.clone()).or_insert(info);
-    }
-    let mut found: Vec<HubInfo> = by_id.into_values().collect();
-    found.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
-    found
+    Ok(ScanReport {
+        mode,
+        adapter: adapter_label,
+        elapsed_ms: started.elapsed().as_millis() as u64,
+        raw_count,
+        accepted_count,
+        hubs,
+        rejected,
+    })
 }
 
 #[tauri::command]
-pub async fn scan_hubs(state: State<'_, HubState>) -> Result<Vec<HubInfo>, String> {
-    discover(&state).await
+pub async fn scan_hubs(mode: ScanMode, state: State<'_, HubState>) -> Result<ScanReport, String> {
+    discover(mode, &state).await
 }
 
 fn cached_hub(state: &HubState, id: &str) -> Result<(Peripheral, HubInfo), String> {
+    let key = normalize_id(id);
     lock(&state.discovered)?
-        .get(id)
+        .get(&key)
         .cloned()
         .ok_or_else(|| "Хаб не найден. Повторите сканирование.".to_string())
 }
 
-async fn connect_and_discover(peripheral: &Peripheral) -> Result<(), String> {
-    time::timeout(CONNECT_TIMEOUT, peripheral.connect())
+async fn connect_and_discover(peripheral: &Peripheral, timeout: Duration) -> Result<(), String> {
+    time::timeout(timeout, peripheral.connect())
         .await
         .map_err(|_| "хаб не ответил на подключение (таймаут)".to_string())?
         .map_err(|err| err.to_string())?;
-    time::timeout(CONNECT_TIMEOUT, peripheral.discover_services())
+    time::timeout(timeout, peripheral.discover_services())
         .await
         .map_err(|_| "хаб не ответил на запрос сервисов (таймаут)".to_string())?
         .map_err(|err| err.to_string())?;
     Ok(())
 }
 
-#[tauri::command]
-pub async fn connect_hub(hub_id: String, state: State<'_, HubState>) -> Result<(), String> {
-    // Если список устарел — пересканируем.
-    if lock(&state.discovered)?.get(&hub_id).is_none() {
-        discover(&state).await?;
+fn step(stage: &str, attempt: u8, ok: bool, detail: impl Into<String>) -> ConnectStep {
+    ConnectStep {
+        stage: stage.to_string(),
+        attempt,
+        ok,
+        detail: detail.into(),
     }
-    let (peripheral, hub_info) = cached_hub(&state, &hub_id)?;
+}
 
-    // Windows/WinRT иногда отклоняет первую попытку сразу после сканирования.
-    // Повтор с короткой паузой и сбросом состояния решает это без участия пользователя.
-    let connect_result = match connect_and_discover(&peripheral).await {
-        Ok(()) => Ok(()),
-        Err(first) => {
-            time::sleep(Duration::from_millis(500)).await;
-            let _ = peripheral.disconnect().await;
-            time::sleep(Duration::from_millis(200)).await;
-            connect_and_discover(&peripheral).await.map_err(|_| first)
-        }
+fn failed_report(
+    mode: ConnectMode,
+    hub_id: String,
+    steps: Vec<ConnectStep>,
+    error: String,
+) -> Result<ConnectReport, String> {
+    Ok(ConnectReport {
+        ok: false,
+        mode,
+        hub_id,
+        steps,
+        error: Some(error),
+    })
+}
+
+async fn connect_hub_internal(
+    hub_id: String,
+    mode: ConnectMode,
+    state: &HubState,
+) -> Result<ConnectReport, String> {
+    let mut steps: Vec<ConnectStep> = Vec::new();
+    let attempts: u8 = match mode {
+        ConnectMode::Normal => 2,
+        ConnectMode::Aggressive => 3,
+        ConnectMode::Address => 2,
     };
-    connect_result.map_err(|err| {
-        format!(
-            "Не удалось подключиться к {}: {err}. Закройте Pybricks Code и перезапустите хаб",
-            hub_info.name
-        )
-    })?;
+    let timeout = if mode == ConnectMode::Aggressive {
+        AGGRESSIVE_CONNECT_TIMEOUT
+    } else {
+        CONNECT_TIMEOUT
+    };
+    let mut connected: Option<(Peripheral, HubInfo)> = None;
 
-    let command_char = peripheral
+    for attempt in 1..=attempts {
+        // Каждая попытка использует свежий Peripheral из нового скана. Это важно
+        // на WinRT: объект после неудачного connect может остаться в плохом состоянии.
+        if cached_hub(state, &hub_id).is_err() {
+            let scan_mode = if mode == ConnectMode::Address {
+                ScanMode::Wide
+            } else {
+                ScanMode::Strict
+            };
+            match discover(scan_mode, state).await {
+                Ok(report) => steps.push(step(
+                    "rescan",
+                    attempt,
+                    true,
+                    format!(
+                        "raw={} accepted={}",
+                        report.raw_count, report.accepted_count
+                    ),
+                )),
+                Err(err) => {
+                    steps.push(step("rescan", attempt, false, err.clone()));
+                    return failed_report(mode, hub_id, steps, err);
+                }
+            }
+        }
+
+        let (peripheral, hub_info) = match cached_hub(state, &hub_id) {
+            Ok(value) => value,
+            Err(err) => {
+                steps.push(step("lookup", attempt, false, err.clone()));
+                return failed_report(mode, hub_id, steps, err);
+            }
+        };
+
+        if mode == ConnectMode::Aggressive && attempt > 1 {
+            let _ = peripheral.disconnect().await;
+        }
+
+        match connect_and_discover(&peripheral, timeout).await {
+            Ok(()) => {
+                steps.push(step("connect", attempt, true, hub_info.name.clone()));
+                connected = Some((peripheral, hub_info));
+                break;
+            }
+            Err(err) => {
+                steps.push(step("connect", attempt, false, err.clone()));
+                let _ = peripheral.disconnect().await;
+                let key = normalize_id(&hub_id);
+                if let Ok(mut discovered) = lock(&state.discovered) {
+                    discovered.remove(&key);
+                }
+                if attempt == attempts {
+                    let detail = format!(
+                        "Не удалось подключиться к {}: {err}. Закройте Pybricks Code и перезапустите хаб",
+                        hub_info.name
+                    );
+                    return failed_report(mode, hub_id, steps, detail);
+                }
+                time::sleep(Duration::from_millis(if mode == ConnectMode::Aggressive {
+                    300
+                } else {
+                    500
+                }))
+                .await;
+            }
+        }
+    }
+
+    let Some((peripheral, hub_info)) = connected else {
+        return failed_report(mode, hub_id, steps, "Подключение прервано".to_string());
+    };
+
+    let command_char = match peripheral
         .characteristics()
         .into_iter()
         .find(|char| char.uuid == PYBRICKS_COMMAND_UUID)
-        .ok_or(
-            "Хаб не предоставляет сервис команд Pybricks. Проверьте, что на нём установлена прошивка Pybricks и он не подключён к другому приложению",
-        )?;
-    time::timeout(CONNECT_TIMEOUT, peripheral.subscribe(&command_char))
-        .await
-        .map_err(|_| "Не удалось подписаться на события хаба: таймаут".to_string())?
-        .map_err(|err| format!("Не удалось подписаться на события хаба: {err}"))?;
+    {
+        Some(char) => {
+            steps.push(step("commandCharacteristic", 1, true, "c5f50002"));
+            char
+        }
+        None => {
+            let err = "Хаб не предоставляет сервис команд Pybricks. Проверьте, что на нём установлена прошивка Pybricks и он не подключён к другому приложению".to_string();
+            steps.push(step("commandCharacteristic", 1, false, err.clone()));
+            return failed_report(mode, hub_id, steps, err);
+        }
+    };
 
+    match time::timeout(timeout, peripheral.subscribe(&command_char)).await {
+        Ok(Ok(())) => steps.push(step("subscribe", 1, true, "notifications")),
+        Ok(Err(err)) => {
+            let err = format!("Не удалось подписаться на события хаба: {err}");
+            steps.push(step("subscribe", 1, false, err.clone()));
+            return failed_report(mode, hub_id, steps, err);
+        }
+        Err(_) => {
+            let err = "Не удалось подписаться на события хаба: таймаут".to_string();
+            steps.push(step("subscribe", 1, false, err.clone()));
+            return failed_report(mode, hub_id, steps, err);
+        }
+    }
+
+    let mut max_write = 20;
+    let mut max_user_program_size = 0;
+    let mut capabilities = 0;
+    let mut num_slots = 0;
+    let mut has_repl = false;
     let caps_char = peripheral
         .characteristics()
         .into_iter()
         .find(|char| char.uuid == PYBRICKS_CAPS_UUID);
-    let mut max_write = 20;
-    let mut max_user_program_size = 0;
-    let mut capabilities = 0;
-    let mut has_repl = false;
-    if let Some(char) = caps_char {
-        if let Ok(bytes) = peripheral.read(&char).await {
-            let parsed = parse_capabilities(&bytes);
-            max_write = parsed.0;
-            capabilities = parsed.1;
-            has_repl = parsed.1 & CAP_HAS_REPL != 0;
-            max_user_program_size = parsed.2;
+    match caps_char {
+        Some(char) => match peripheral.read(&char).await {
+            Ok(bytes) => {
+                let parsed = parse_capabilities(&bytes);
+                max_write = parsed.0;
+                capabilities = parsed.1;
+                max_user_program_size = parsed.2;
+                num_slots = parsed.3;
+                has_repl = parsed.1 & CAP_HAS_REPL != 0;
+                steps.push(step(
+                    "capabilities",
+                    1,
+                    true,
+                    format!(
+                        "maxWrite={max_write} flags={capabilities:#x} maxProgram={max_user_program_size} slots={num_slots}"
+                    ),
+                ));
+            }
+            Err(err) => {
+                let detail = format!("Не удалось прочитать capabilities: {err}");
+                steps.push(step("capabilities", 1, false, detail.clone()));
+                // Агрессивный режим сознательно продолжает с консервативным maxWrite=20.
+                if mode != ConnectMode::Aggressive {
+                    return failed_report(mode, hub_id, steps, detail);
+                }
+            }
+        },
+        None => {
+            let detail = "Характеристика capabilities не найдена".to_string();
+            steps.push(step("capabilities", 1, false, detail.clone()));
+            if mode != ConnectMode::Aggressive {
+                return failed_report(mode, hub_id, steps, detail);
+            }
         }
     }
 
-    // Device Information Service: версия протокола и PnP ID позволяют определить модель
-    // точнее, чем имя из advertisement data.
     let characteristics = peripheral.characteristics();
     let has_device_info = peripheral
         .services()
@@ -451,27 +764,74 @@ pub async fn connect_hub(hub_id: String, state: State<'_, HubState>) -> Result<(
     let mut protocol = (1, 0);
     let mut firmware = String::new();
     let mut type_id = hub_type_from_name(&hub_info.name).to_string();
-    if has_device_info {
+
+    if !has_device_info {
+        let detail = "Device Information Service не найден".to_string();
+        steps.push(step("deviceInfo", 1, false, detail.clone()));
+        if mode != ConnectMode::Aggressive {
+            return failed_report(mode, hub_id, steps, detail);
+        }
+    } else {
         if let Some(char) = characteristics.iter().find(|char| char.uuid == SW_REV_UUID) {
-            if let Ok(bytes) = peripheral.read(char).await {
-                let version = String::from_utf8_lossy(&bytes).trim().to_string();
-                protocol = parse_version(&version);
+            match peripheral.read(char).await {
+                Ok(bytes) => {
+                    let version = String::from_utf8_lossy(&bytes).trim().to_string();
+                    protocol = parse_version(&version);
+                    steps.push(step("swRevision", 1, true, version));
+                }
+                Err(err) => {
+                    let detail = format!("Не удалось прочитать SW_REV: {err}");
+                    steps.push(step("swRevision", 1, false, detail.clone()));
+                    if mode != ConnectMode::Aggressive {
+                        return failed_report(mode, hub_id, steps, detail);
+                    }
+                }
             }
         }
         if let Some(char) = characteristics.iter().find(|char| char.uuid == FW_REV_UUID) {
-            if let Ok(bytes) = peripheral.read(char).await {
-                firmware = String::from_utf8_lossy(&bytes).trim().to_string();
+            match peripheral.read(char).await {
+                Ok(bytes) => {
+                    firmware = String::from_utf8_lossy(&bytes).trim().to_string();
+                    steps.push(step("fwRevision", 1, true, firmware.clone()));
+                }
+                Err(err) => {
+                    let detail = format!("Не удалось прочитать FW_REV: {err}");
+                    steps.push(step("fwRevision", 1, false, detail.clone()));
+                    if mode != ConnectMode::Aggressive {
+                        return failed_report(mode, hub_id, steps, detail);
+                    }
+                }
             }
         }
         if let Some(char) = characteristics.iter().find(|char| char.uuid == PNP_ID_UUID) {
-            if let Ok(bytes) = peripheral.read(char).await {
-                if let Some(found) = hub_type_from_pnp(&bytes) {
-                    type_id = found.to_string();
+            match peripheral.read(char).await {
+                Ok(bytes) => {
+                    if let Some(found) = hub_type_from_pnp(&bytes) {
+                        type_id = found.to_string();
+                    }
+                    steps.push(step("pnpId", 1, true, type_id.clone()));
+                }
+                Err(err) => {
+                    let detail = format!("Не удалось прочитать PNP_ID: {err}");
+                    steps.push(step("pnpId", 1, false, detail.clone()));
+                    if mode != ConnectMode::Aggressive {
+                        return failed_report(mode, hub_id, steps, detail);
+                    }
                 }
             }
         }
     }
 
+    let protocol_range_ok = protocol >= (1, 1) && protocol.0 == 1;
+    if !protocol_range_ok {
+        let detail = format!(
+            "Неподдерживаемая версия протокола {}.{}. Требуется Pybricks Profile >= 1.1",
+            protocol.0, protocol.1
+        );
+        steps.push(step("protocol", 1, false, detail.clone()));
+        return failed_report(mode, hub_id, steps, detail);
+    }
+    let has_repl = has_repl && protocol >= (1, 4);
     *lock(&state.name)? = Some(hub_info.name);
     *lock(&state.hub_type_id)? = Some(type_id);
     *lock(&state.protocol)? = protocol;
@@ -479,19 +839,30 @@ pub async fn connect_hub(hub_id: String, state: State<'_, HubState>) -> Result<(
     *lock(&state.max_write)? = max_write;
     *lock(&state.max_user_program_size)? = max_user_program_size;
     *lock(&state.capabilities)? = capabilities;
+    *lock(&state.num_slots)? = num_slots;
     *lock(&state.has_repl)? = has_repl;
     *lock(&state.repl_started)? = false;
     lock(&state.stdout)?.clear();
     lock(&state.app_data)?.clear();
     *lock(&state.peripheral)? = Some(peripheral.clone());
 
+    let generation = {
+        let mut current = lock(&state.notification_generation)?;
+        *current = current.wrapping_add(1);
+        *current
+    };
+
     let stdout = state.stdout.clone();
     let app_data = state.app_data.clone();
+    let generations = state.notification_generation.clone();
     tokio::spawn(async move {
         let Ok(mut stream) = peripheral.notifications().await else {
             return;
         };
         while let Some(notification) = stream.next().await {
+            if generations.lock().map(|value| *value).unwrap_or(0) != generation {
+                break;
+            }
             if notification.uuid != PYBRICKS_COMMAND_UUID {
                 continue;
             }
@@ -517,8 +888,52 @@ pub async fn connect_hub(hub_id: String, state: State<'_, HubState>) -> Result<(
             }
         }
     });
+    steps.push(step("notifications", 1, true, "поток событий запущен"));
 
-    Ok(())
+    Ok(ConnectReport {
+        ok: true,
+        mode,
+        hub_id,
+        steps,
+        error: None,
+    })
+}
+
+#[tauri::command]
+pub async fn connect_hub(
+    hub_id: String,
+    mode: ConnectMode,
+    state: State<'_, HubState>,
+) -> Result<ConnectReport, String> {
+    connect_hub_internal(hub_id, mode, &state).await
+}
+
+/// Подключение по адресу из диагностики. На Windows btleplug не умеет создавать
+/// Peripheral purely по адресу, поэтому сначала делается широкий скан.
+#[tauri::command]
+pub async fn connect_hub_address(
+    address: String,
+    state: State<'_, HubState>,
+) -> Result<ConnectReport, String> {
+    let target = normalize_id(&address);
+    let scan = discover(ScanMode::Wide, &state).await?;
+    let hub = scan
+        .hubs
+        .iter()
+        .find(|hub| normalize_id(&hub.id) == target)
+        .cloned()
+        .ok_or_else(|| "Адрес не найден в результатах сканирования".to_string())?;
+    let mut report = connect_hub_internal(hub.id.clone(), ConnectMode::Address, &state).await?;
+    report.steps.insert(
+        0,
+        step(
+            "addressScan",
+            1,
+            true,
+            format!("raw={} shown={}", scan.raw_count, scan.hubs.len()),
+        ),
+    );
+    Ok(report)
 }
 
 #[tauri::command]
@@ -529,6 +944,10 @@ pub async fn disconnect_hub(state: State<'_, HubState>) -> Result<(), String> {
             .disconnect()
             .await
             .map_err(|err| format!("Не удалось отключиться: {err}"))?;
+    }
+    {
+        let mut generation = lock(&state.notification_generation)?;
+        *generation = generation.wrapping_add(1);
     }
     *lock(&state.name)? = None;
     *lock(&state.hub_type_id)? = None;
@@ -738,7 +1157,7 @@ pub async fn run_mpy_file(
         return Err("Загрузка .mpy требует Pybricks Profile 1.2 или новее".to_string());
     }
     let capabilities = *lock(&state.capabilities)?;
-    if capabilities & (CAP_MULTI_MPY6 | CAP_MULTI_MPY6_NATIVE) == 0 {
+    if capabilities & (CAP_MULTI_MPY6 | CAP_MULTI_MPY6_NATIVE | CAP_MULTI_MPY_V6_3_NATIVE) == 0 {
         return Err(
             "Этот хаб не поддерживает формат multi-mpy6. Обновите прошивку Pybricks.".to_string(),
         );
@@ -786,12 +1205,14 @@ pub async fn run_mpy_file(
             .map_err(|err| format!("Не удалось загрузить программу в хаб: {err}"))?;
     }
     write_program_meta(&peripheral, &characteristic, bytes.len()).await?;
+    let num_slots = *lock(&state.num_slots)?;
+    let start_packet = if num_slots > 0 {
+        vec![CMD_START_USER_PROGRAM, 0]
+    } else {
+        vec![CMD_START_USER_PROGRAM]
+    };
     peripheral
-        .write(
-            &characteristic,
-            &[CMD_START_USER_PROGRAM],
-            WriteType::WithResponse,
-        )
+        .write(&characteristic, &start_packet, WriteType::WithResponse)
         .await
         .map_err(|err| format!("Не удалось запустить программу на хабе: {err}"))?;
 
@@ -823,6 +1244,7 @@ pub fn hub_details(state: State<'_, HubState>) -> Result<HubDetails, String> {
             .clone()
             .unwrap_or_else(|| "неизвестно".to_string()),
         has_repl: *lock(&state.has_repl)?,
+        num_slots: *lock(&state.num_slots)?,
     })
 }
 
@@ -890,27 +1312,43 @@ pub async fn get_telemetry(
 #[cfg(test)]
 mod tests {
     use super::{
-        hub_type_from_name, hub_type_from_pnp, inspect_mpy_bytes, last_json, parse_capabilities,
-        parse_version, unique_hubs, HubInfo, CAP_HAS_REPL, CAP_MULTI_MPY6,
+        evaluate_candidate, hub_score, hub_type_from_name, hub_type_from_pnp, inspect_mpy_bytes,
+        last_json, normalize_id, parse_capabilities, parse_version, HubInfo, CAP_HAS_REPL,
+        CAP_MULTI_MPY6,
     };
 
     #[test]
-    fn deduplicates_one_hub_reported_twice_with_different_names() {
-        let hub = |id: &str, name: &str| HubInfo {
-            id: id.to_string(),
+    fn normalizes_windows_bluetooth_addresses() {
+        assert_eq!(normalize_id("aa:bb:cc:dd:ee:ff"), "AABBCCDDEEFF");
+        assert_eq!(normalize_id("AA-BB-CC-DD-EE-FF"), "AABBCCDDEEFF");
+        assert_eq!(normalize_id("AA BB CC DD EE FF"), "AABBCCDDEEFF");
+    }
+
+    #[test]
+    fn prefers_named_hub_with_pybricks_service() {
+        let hub = |name: &str, has_service: bool| HubInfo {
+            id: "AA:BB".to_string(),
             name: name.to_string(),
             hub_type: "Boost Hub".to_string(),
             hub_type_id: "boosthub".to_string(),
             rssi: None,
+            services: vec![],
+            has_pybricks_service: has_service,
+            accepted: true,
+            reason: "service UUID + local_name".to_string(),
         };
-        let found = unique_hubs([
-            hub("AA:BB", "BOOST Move Hub"),
-            hub("AA:BB", "Pybricks Hub"), // устаревшая запись того же адреса
-            hub("CC:DD", "Technic Hub"),
-        ]);
-        assert_eq!(found.len(), 2);
-        assert_eq!(found[0].name, "BOOST Move Hub");
-        assert_eq!(found[1].id, "CC:DD");
+        assert!(hub_score(&hub("BOOST Move Hub", true)) > hub_score(&hub("Pybricks Hub", true)));
+        assert!(hub_score(&hub("Pybricks Hub", true)) > hub_score(&hub("BOOST Move Hub", false)));
+    }
+
+    #[test]
+    fn strict_candidate_needs_service_and_local_name() {
+        use uuid::Uuid;
+
+        let service = Uuid::parse_str("c5f50001-8280-46da-89f4-6d8051e4aeef").unwrap();
+        assert!(evaluate_candidate(Some("BOOST Move Hub"), &[service]).0);
+        assert!(!evaluate_candidate(None, &[service]).0);
+        assert!(!evaluate_candidate(Some("BOOST Move Hub"), &[]).0);
     }
 
     #[test]
@@ -947,26 +1385,33 @@ mod tests {
     fn parses_protocol_version() {
         assert_eq!(parse_version("1.5.0"), (1, 5));
         assert_eq!(parse_version("1.4"), (1, 4));
-        assert_eq!(parse_version(""), (1, 0));
+        assert_eq!(parse_version(""), (0, 0));
     }
 
     #[test]
     fn parses_capabilities() {
         // max_char_size = 100, HAS_REPL + MULTI_MPY6, max_user_prog_size = 32768
         let data = [100u8, 0, 3, 0, 0, 0, 0, 128, 0, 0];
-        let (max_write, flags, max_program) = parse_capabilities(&data);
+        let (max_write, flags, max_program, num_slots) = parse_capabilities(&data);
         assert_eq!(max_write, 100);
         assert_eq!(flags & CAP_HAS_REPL, CAP_HAS_REPL);
         assert_eq!(flags & CAP_MULTI_MPY6, CAP_MULTI_MPY6);
         assert_eq!(max_program, 32768);
+        assert_eq!(num_slots, 0);
+
+        // Pybricks protocol v1.5+: 11 bytes, last byte is num_slots.
+        let data = [100u8, 0, 3, 0, 0, 0, 0, 128, 0, 0, 4];
+        let (_, _, _, num_slots) = parse_capabilities(&data);
+        assert_eq!(num_slots, 4);
     }
 
     #[test]
     fn capabilities_fallback() {
-        let (max_write, flags, max_program) = parse_capabilities(&[1, 0]);
+        let (max_write, flags, max_program, num_slots) = parse_capabilities(&[1, 0]);
         assert_eq!(max_write, 20);
         assert_eq!(flags, 0);
         assert_eq!(max_program, 0);
+        assert_eq!(num_slots, 0);
     }
 
     #[test]
