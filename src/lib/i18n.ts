@@ -45,6 +45,8 @@ export const labels = {
       stop: 'Стоп',
       runTooltip: 'Запустить файл (⌘/Ctrl + Enter)',
       runTooltipNoHub: 'Сначала подключите хаб',
+      runTooltipNoRepl: 'Хаб не поддерживает REPL — используйте вкладку «.mpy»',
+      replUnsupported: 'Хаб не поддерживает REPL — используйте вкладку «.mpy» для запуска кода.',
       stopTooltip: 'STOP_USER_PROGRAM',
       newFile: 'Новый файл',
       importPy: 'Импорт .py',
@@ -100,7 +102,7 @@ export const labels = {
       rejected: 'отсеяно',
       noServices: 'сервисы не объявлены',
       noDevices:
-        'Устройства этого типа не найдены. Проверьте, что Bluetooth включён, хаб включён и на нём установлена прошивка Pybricks.',
+        'Хабы Pybricks не найдены. Проверьте, что Bluetooth включён, хаб включён и на нём установлена прошивка Pybricks.',
       discoveryNote:
         'Строгий поиск использует GATT-сервис Pybricks. Если хаб не найден, попробуйте широкий поиск или подключение по адресу из диагностики.',
       type: 'Тип',
@@ -204,7 +206,7 @@ export const labels = {
       expandLabel: 'Развернуть терминал',
       collapseLabel: 'Свернуть терминал',
       replReady: 'REPL готов. Подключите хаб для выполнения команд.',
-      replUnsupported: 'Этот хаб не поддерживает REPL. Код запускается кнопкой «Запустить».',
+      replUnsupported: 'Этот хаб не поддерживает REPL. Запустите скомпилированный .mpy-файл через вкладку «.mpy».',
       appLogEmpty: 'Лог приложения пуст.',
       placeholderConnected: 'Введите Python-код...   ↑/↓ — история',
       placeholderDisconnected: 'Подключите хаб',
@@ -259,6 +261,8 @@ export const labels = {
       stop: 'Stop',
       runTooltip: 'Run current file (⌘/Ctrl + Enter)',
       runTooltipNoHub: 'Connect a hub first',
+      runTooltipNoRepl: 'This hub has no REPL — use the .mpy tab',
+      replUnsupported: 'This hub has no REPL — use the .mpy tab to run code.',
       stopTooltip: 'STOP_USER_PROGRAM',
       newFile: 'New file',
       importPy: 'Import .py',
@@ -314,7 +318,7 @@ export const labels = {
       rejected: 'rejected',
       noServices: 'no advertised services',
       noDevices:
-        'No devices of this type found. Check that Bluetooth is on, the hub is powered and Pybricks firmware is installed.',
+        'No Pybricks hubs found. Check that Bluetooth is on, the hub is powered and Pybricks firmware is installed.',
       discoveryNote:
         'Strict discovery uses the Pybricks GATT service. If the hub is not found, try wide discovery or connect by address from diagnostics.',
       type: 'Type',
@@ -418,7 +422,7 @@ export const labels = {
       expandLabel: 'Expand terminal',
       collapseLabel: 'Collapse terminal',
       replReady: 'REPL ready. Connect a hub to run commands.',
-      replUnsupported: 'This hub does not support REPL. Use the Run button to start code.',
+      replUnsupported: 'This hub does not support REPL. Run a compiled .mpy file from the .mpy tab.',
       appLogEmpty: 'App log is empty.',
       placeholderConnected: 'Type Python code...   ↑/↓ — history',
       placeholderDisconnected: 'Connect a hub',
@@ -434,7 +438,7 @@ export const labels = {
 // Сообщения Rust-бэкенда пока приходят на русском. В английской локали
 // переводим известные фразы на стороне фронтенда, чтобы UI был однородным.
 const backendPhrases: ReadonlyArray<readonly [string, string]> = [
-  ['Этот хаб не поддерживает REPL. Обновите прошивку Pybricks до версии с REPL.', 'This hub does not support REPL. Update to a Pybricks firmware version with REPL.'],
+  ['Этот хаб не поддерживает REPL. Запустите скомпилированный .mpy-файл через вкладку «.mpy».', 'This hub does not support REPL. Run a compiled .mpy file from the .mpy tab.'],
   ['Хаб не предоставляет сервис команд Pybricks', 'Hub does not expose the Pybricks command service'],
   ['Хаб не поддерживает запись команд Pybricks', 'Hub does not support Pybricks command writes'],
   ['Код отправлен в REPL хаба (без сохранения в flash)', 'Code sent to hub REPL (not saved to flash)'],

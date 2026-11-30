@@ -185,6 +185,10 @@ export default function Workspace({
       onLog(t.logNoHubSyntax);
       return;
     }
+    if (hubDetails && !hubDetails.hasRepl) {
+      onLog(t.replUnsupported);
+      return;
+    }
     onLog(t.logRun(active.name));
     try {
       await onCompileCode(active.content);
@@ -220,19 +224,18 @@ export default function Workspace({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeFile, connected, onSaveFile, handleRun, t]);
 
+  // Строгий скан уже вернул только хабы с сервисом Pybricks. Дополнительная
+  // фильтрация по выбранному типу скрывала найденные хабы, если имя в
+  // advertisement не содержало ключевое слово выбранного типа. Показываем
+  // все принятые хабы, а совпадающий тип поднимаем в начало списка.
   const visibleHubs =
-    scanMode === 'wide'
-      ? scanResults
-      : selectedType
-        ? scanResults.filter(
-            hub =>
-              matchesHubType(hub.name, hub.hubType, selectedType) ||
-              hub.hubTypeId === selectedType.id ||
-              (selectedType.id === 'primehub' &&
-                hub.hubTypeId === 'unknown' &&
-                /spike/i.test(hub.name))
-          )
-        : [];
+    scanMode === 'strict' && selectedType
+      ? [...scanResults].sort(
+          (a, b) =>
+            Number(matchesHubType(b.name, b.hubType, selectedType)) -
+            Number(matchesHubType(a.name, a.hubType, selectedType))
+        )
+      : scanResults;
 
   return (
     <div id="workspace-view" className="view active">
@@ -291,8 +294,14 @@ export default function Workspace({
             <button
               className="btn btn-green btn-sm"
               onClick={() => void handleRun()}
-              disabled={!connected || !active}
-              title={connected ? t.runTooltip : t.runTooltipNoHub}
+              disabled={!connected || !active || (!!hubDetails && !hubDetails.hasRepl)}
+              title={
+                connected && hubDetails && !hubDetails.hasRepl
+                  ? t.runTooltipNoRepl
+                  : connected
+                    ? t.runTooltip
+                    : t.runTooltipNoHub
+              }
             >
               <Play size={14} fill="currentColor" /> {t.run}
             </button>

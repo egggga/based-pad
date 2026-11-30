@@ -259,21 +259,21 @@ fn looks_like_pybricks_name(name: &str) -> bool {
         .any(|part| lower.contains(part))
 }
 
-/// Официальный pybricksdev принимает устройство только когда в advertisement
-/// есть service UUID и уже получено local_name из SCAN_RSP.
+/// Сервис `c5f50001-…` уникален для Pybricks, поэтому его достаточно.
+/// На Windows `local_name` часто приходит позже, в SCAN_RSP: требование
+/// одновременно имени отсекало реальный хаб в строгом режиме.
 fn evaluate_candidate(raw_name: Option<&str>, services: &[Uuid]) -> (bool, String) {
     let service = has_pybricks_service(services);
     let name = raw_name.unwrap_or("").trim();
-    let name_ok = !name.is_empty();
-    let by_name = name_ok && looks_like_pybricks_name(name);
+    let by_name = !name.is_empty() && looks_like_pybricks_name(name);
 
-    if service && name_ok {
-        (true, "service UUID + local_name".to_string())
-    } else if service {
-        (
-            false,
-            "service UUID есть, но local_name ещё не получен (SCAN_RSP)".to_string(),
-        )
+    if service {
+        let reason = if name.is_empty() {
+            "service UUID Pybricks (local_name придёт в SCAN_RSP)"
+        } else {
+            "service UUID + local_name"
+        };
+        (true, reason.to_string())
     } else if by_name {
         (
             false,
@@ -993,7 +993,7 @@ async fn write_stdin(
 async fn ensure_repl(peripheral: &Peripheral, state: &HubState) -> Result<(), String> {
     if !*lock(&state.has_repl)? {
         return Err(
-            "Этот хаб не поддерживает REPL. Обновите прошивку Pybricks до версии с REPL."
+            "Этот хаб не поддерживает REPL. Запустите скомпилированный .mpy-файл через вкладку «.mpy»."
                 .to_string(),
         );
     }
@@ -1342,13 +1342,13 @@ mod tests {
     }
 
     #[test]
-    fn strict_candidate_needs_service_and_local_name() {
+    fn strict_candidate_accepts_service_without_local_name() {
         use uuid::Uuid;
 
         let service = Uuid::parse_str("c5f50001-8280-46da-89f4-6d8051e4aeef").unwrap();
         assert!(evaluate_candidate(Some("BOOST Move Hub"), &[service]).0);
-        assert!(!evaluate_candidate(None, &[service]).0);
-        assert!(!evaluate_candidate(Some("BOOST Move Hub"), &[]).0);
+        assert!(evaluate_candidate(None, &[service]).0);
+        assert!(!evaluate_candidate(Some("Razer Stereo"), &[]).0);
     }
 
     #[test]
