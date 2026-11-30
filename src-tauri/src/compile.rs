@@ -89,7 +89,6 @@ pub fn compile_to_mpy(app: &tauri::AppHandle, code: &str) -> Result<Vec<u8>, Str
     std::fs::write(&src, code).map_err(|err| format!("Не удалось записать main.py: {err}"))?;
 
     let output = Command::new(&mpy_cross)
-        .arg("-mno-unicode")
         .arg("-o")
         .arg(&out)
         .arg(&src)

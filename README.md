@@ -20,12 +20,12 @@ Workflow `.github/workflows/windows-offline.yml` собирает NSIS-инст�
 
 | Файл в Release | Режим WebView2 | Размер `.exe` | Когда нужен интернет |
 |---|---|---:|---|
-| `based-pad-betaV3.09_3.0.9_x64-setup-offline.exe` | `offlineInstaller` | ~305 МБ | Never: WebView2 целиком внутри |
-| `based-pad-betaV3.09_3.0.9_x64-setup-slim.exe` | `embedBootstrapper` | ~20–30 МБ | Только при установке, если WebView2 ещё не стоит (~294 МБ); если уже стоит — ничего не качает |
+| `based-pad-betaV3.09_3.0.10_x64-setup-offline.exe` | `offlineInstaller` | ~305 МБ | Never: WebView2 целиком внутри |
+| `based-pad-betaV3.09_3.0.10_x64-setup-slim.exe` | `embedBootstrapper` | ~20–30 МБ | Только при установке, если WebView2 ещё не стоит (~294 МБ); если уже стоит — ничего не качает |
 
 Внутри обоих инсталляторов видимое имя остаётся ровно `based-pad-betaV3.09`. Различаются только имена файлов.
 
-- Запуск: `Actions → Build Windows installers (offline + slim) → Run workflow` (оба варианта), либо push тега `v3.0.9-slim` — к GitHub Release прикрепляются только slim и `SHA256SUMS.txt`.
+- Запуск: `Actions → Build Windows installers (offline + slim) → Run workflow` (оба варианта), либо push тега `v3.0.10-slim` — к GitHub Release прикрепляются только slim и `SHA256SUMS.txt`.
 - Готовые файлы лежат в артефактах `based-pad-betaV3.09-windows-x64-slim` (и `based-pad-betaV3.09-windows-x64-offline` при полной сборке).
 - Что выбрать: нужен гарантированно один файл и установка без сети — берите `offline`; есть интернет и важен маленький файл — берите `slim`.
 - Инсталляторы не подписаны, поэтому Windows может показать SmartScreen: «Подробнее» → «Выполнить в любом случае».
@@ -37,7 +37,7 @@ Workflow `.github/workflows/windows-offline.yml` собирает NSIS-инст�
 
 ```powershell
 # Windows PowerShell
-Get-FileHash .\based-pad-betaV3.09_3.0.9_x64-setup-slim.exe -Algorithm SHA256
+Get-FileHash .\based-pad-betaV3.09_3.0.10_x64-setup-slim.exe -Algorithm SHA256
 ```
 
 ```bash
@@ -55,8 +55,8 @@ git remote add origin https://github.com/<user>/<repo>.git
 git add .
 git commit -m "based-pad-betaV3.09"
 git push -u origin main
-git tag v3.0.9-slim
-git push origin v3.0.9-slim
+git tag v3.0.10-slim
+git push origin v3.0.10-slim
 ```
 
 `.gitignore` уже исключает `node_modules/`, `dist/`, `src-tauri/target/` и `src-tauri/gen/`.
