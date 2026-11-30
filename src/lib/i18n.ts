@@ -45,7 +45,7 @@ export const labels = {
       stop: 'Стоп',
       runTooltip: 'Запустить файл (⌘/Ctrl + Enter)',
       runTooltipNoHub: 'Сначала подключите хаб',
-      runTooltipNoRepl: 'Хаб не поддерживает REPL — используйте вкладку «.mpy»',
+      runTooltipNoRepl: 'На этом хабе нет REPL — код будет скомпилирован в .mpy и запущен из RAM',
       replUnsupported: 'Хаб не поддерживает REPL — используйте вкладку «.mpy» для запуска кода.',
       stopTooltip: 'STOP_USER_PROGRAM',
       newFile: 'Новый файл',
@@ -215,7 +215,7 @@ export const labels = {
       commandLabel: 'Команда REPL',
     },
     trademark:
-      'LEGO, логотип LEGO, MINDSTORMS, BOOST, SPIKE и TECHNIC — товарные знаки LEGO Group. Pybricks — независимый проект с открытым исходным кодом. based-pad-betaV3.06 не связан с LEGO Group и проектом Pybricks и не одобрен ими. Названия хабов используются только для описания совместимости.',
+      'LEGO, логотип LEGO, MINDSTORMS, BOOST, SPIKE и TECHNIC — товарные знаки LEGO Group. Pybricks — независимый проект с открытым исходным кодом. based-pad-betaV3.09 не связан с LEGO Group и проектом Pybricks и не одобрен ими. Названия хабов используются только для описания совместимости.',
   },
   en: {
     dialogs: {
@@ -261,7 +261,7 @@ export const labels = {
       stop: 'Stop',
       runTooltip: 'Run current file (⌘/Ctrl + Enter)',
       runTooltipNoHub: 'Connect a hub first',
-      runTooltipNoRepl: 'This hub has no REPL — use the .mpy tab',
+      runTooltipNoRepl: 'This hub has no REPL — code will be compiled to .mpy and run from RAM',
       replUnsupported: 'This hub has no REPL — use the .mpy tab to run code.',
       stopTooltip: 'STOP_USER_PROGRAM',
       newFile: 'New file',
@@ -431,7 +431,7 @@ export const labels = {
       commandLabel: 'REPL command',
     },
     trademark:
-      'LEGO, the LEGO logo, MINDSTORMS, BOOST, SPIKE and TECHNIC are trademarks of the LEGO Group. Pybricks is an independent open-source project. based-pad-betaV3.06 is not affiliated with, endorsed by, or connected to the LEGO Group or the Pybricks project. Hub names are used only to describe compatibility.',
+      'LEGO, the LEGO logo, MINDSTORMS, BOOST, SPIKE and TECHNIC are trademarks of the LEGO Group. Pybricks is an independent open-source project. based-pad-betaV3.09 is not affiliated with, endorsed by, or connected to the LEGO Group or the Pybricks project. Hub names are used only to describe compatibility.',
   },
 } as const;
 

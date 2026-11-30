@@ -199,13 +199,23 @@ export default function App() {
     }
   }, [log, supportEvent, toast, t]);
 
+  const hasTelemetryCode = (code: string) =>
+    /\bAppData\b/.test(code) && /\.(write_json|write_bytes|configure)\s*\(/.test(code);
+
   const uploadCode = useCallback(async (code: string) => {
     try {
+      const hasAppData = hasTelemetryCode(code);
+      if (hubDetails && !hubDetails.hasRepl) {
+        const result = await api.runPythonCode(code);
+        setTelemetryEnabled(hasAppData);
+        supportEvent('code.uploaded.mpy', hasAppData ? 'telemetry' : 'no-telemetry');
+        if (!hasAppData) setTelemetry(null);
+        log(result.message);
+        log(hasAppData ? t.app.telemetryOn : t.app.telemetryOff);
+        toast(t.app.codeSent, 'success');
+        return;
+      }
       const result = await api.uploadCode(code);
-      // Гейт телеметрии: код должен явно отправлять данные через AppData.
-      // `write_json` — пользовательская обёртка; официальный API использует `write_bytes`.
-      const hasAppData =
-        /\bAppData\b/.test(code) && /\.(write_json|write_bytes|configure)\s*\(/.test(code);
       setTelemetryEnabled(hasAppData);
       supportEvent('code.uploaded', hasAppData ? 'telemetry' : 'no-telemetry');
       if (!hasAppData) setTelemetry(null);
@@ -218,7 +228,7 @@ export default function App() {
       toast(t.app.uploadError(message), 'error');
       throw error;
     }
-  }, [log, supportEvent, toast, t]);
+  }, [hubDetails, log, supportEvent, toast, t]);
 
   const pickMpyFile = useCallback(async () => {
     try {

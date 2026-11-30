@@ -54,7 +54,7 @@ export default function MainMenu({
     <div id="main-menu" className="view active">
       <header>
         <div className="brand-mark">BP</div>
-        <h1>based-pad-betaV3.06</h1>
+        <h1>based-pad-betaV3.09</h1>
         <button
           type="button"
           className="btn btn-sm menu-palette-button"

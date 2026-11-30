@@ -1,4 +1,4 @@
-# based-pad-betaV3.06
+# based-pad-betaV3.09
 
 Десктопное приложение на **Tauri 2 + React 19 + Vite + TypeScript** для работы с хабами LEGO под управлением Pybricks.
 
@@ -20,13 +20,13 @@ Workflow `.github/workflows/windows-offline.yml` собирает NSIS-инст�
 
 | Файл в Release | Режим WebView2 | Размер `.exe` | Когда нужен интернет |
 |---|---|---:|---|
-| `based-pad-betaV3.06_3.0.8_x64-setup-offline.exe` | `offlineInstaller` | ~305 МБ | Never: WebView2 целиком внутри |
-| `based-pad-betaV3.06_3.0.8_x64-setup-slim.exe` | `embedBootstrapper` | ~20–30 МБ | Только при установке, если WebView2 ещё не стоит (~294 МБ); если уже стоит — ничего не качает |
+| `based-pad-betaV3.09_3.0.9_x64-setup-offline.exe` | `offlineInstaller` | ~305 МБ | Never: WebView2 целиком внутри |
+| `based-pad-betaV3.09_3.0.9_x64-setup-slim.exe` | `embedBootstrapper` | ~20–30 МБ | Только при установке, если WebView2 ещё не стоит (~294 МБ); если уже стоит — ничего не качает |
 
-Внутри обоих инсталляторов видимое имя остаётся ровно `based-pad-betaV3.06`. Различаются только имена файлов.
+Внутри обоих инсталляторов видимое имя остаётся ровно `based-pad-betaV3.09`. Различаются только имена файлов.
 
-- Запуск: `Actions → Build Windows installers (offline + slim) → Run workflow` (оба варианта), либо push тега `v3.0.8-slim` — к GitHub Release прикрепляются только slim и `SHA256SUMS.txt`.
-- Готовые файлы лежат в артефактах `based-pad-betaV3.06-windows-x64-slim` (и `based-pad-betaV3.06-windows-x64-offline` при полной сборке).
+- Запуск: `Actions → Build Windows installers (offline + slim) → Run workflow` (оба варианта), либо push тега `v3.0.9-slim` — к GitHub Release прикрепляются только slim и `SHA256SUMS.txt`.
+- Готовые файлы лежат в артефактах `based-pad-betaV3.09-windows-x64-slim` (и `based-pad-betaV3.09-windows-x64-offline` при полной сборке).
 - Что выбрать: нужен гарантированно один файл и установка без сети — берите `offline`; есть интернет и важен маленький файл — берите `slim`.
 - Инсталляторы не подписаны, поэтому Windows может показать SmartScreen: «Подробнее» → «Выполнить в любом случае».
 - В собранной версии раздел «Программирование» пустой: пользовательские файлы не встраиваются и старые проекты с этого компьютера не загружаются.
@@ -37,7 +37,7 @@ Workflow `.github/workflows/windows-offline.yml` собирает NSIS-инст�
 
 ```powershell
 # Windows PowerShell
-Get-FileHash .\based-pad-betaV3.06_3.0.8_x64-setup-slim.exe -Algorithm SHA256
+Get-FileHash .\based-pad-betaV3.09_3.0.9_x64-setup-slim.exe -Algorithm SHA256
 ```
 
 ```bash
@@ -53,10 +53,10 @@ shasum -a 256 -c SHA256SUMS.txt
 git init
 git remote add origin https://github.com/<user>/<repo>.git
 git add .
-git commit -m "based-pad-betaV3.06"
+git commit -m "based-pad-betaV3.09"
 git push -u origin main
-git tag v3.0.8-slim
-git push origin v3.0.8-slim
+git tag v3.0.9-slim
+git push origin v3.0.9-slim
 ```
 
 `.gitignore` уже исключает `node_modules/`, `dist/`, `src-tauri/target/` и `src-tauri/gen/`.
@@ -64,7 +64,7 @@ git push origin v3.0.8-slim
 ## Что реализовано
 
 - **Навигация** между главным меню, редактором, режимом гонки, запуском `.mpy` и настройками.
-- **Редактор Python** на Monaco, полностью локальный (без CDN): подключены только Python и нужные редакторские фичи, поэтому бандл заметно меньше. Три темы — тёмная, светлая и неоновая `egggga` — синхронизированы с редактором. `egggga` использует почти чёрный фон; надпись `based-pad-betaV3.06` окрашена градиентом слева направо: магента → циан → ярко-зелёный.
+- **Редактор Python** на Monaco, полностью локальный (без CDN): подключены только Python и нужные редакторские фичи, поэтому бандл заметно меньше. Три темы — тёмная, светлая и неоновая `egggga` — синхронизированы с редактором. `egggga` использует почти чёрный фон; надпись `based-pad-betaV3.09` окрашена градиентом слева направо: магента → циан → ярко-зелёный.
 - **Файлы как в веб‑IDE**: бета запускается с пустым проектом; для неё используется отдельный ключ `localStorage`, поэтому старые локальные файлы не загружаются и не попадают в сборку. «Новый файл» открывает окно с именем, импорт `.py` — нативный диалог; одна кнопка «Сохранить» с маленькой стрелкой открывает «Сохранить как…». Есть вкладки, переименование и закрытие. Примеры программ убраны.
 - **Проверка кода**: реальный Python-парсер RustPython (`compile_code`), ловит синтаксические ошибки.
 - **Bluetooth**: подключение в два шага — сначала выбор одного из 7 типов хаба (список из Pybricks Code), затем выбор конкретного устройства. Поиск идёт по GATT‑сервису Pybricks, подключение — по стабильному BLE‑адресу. После соединения бэкенд читает Device Information Service (Software Revision и PnP ID), чтобы точнее определить модель и версию протокола, проверяет capabilities и подписывается на события.
@@ -94,7 +94,7 @@ git push origin v3.0.8-slim
 - `0x01 WRITE_STDOUT` — вывод `print()`; в `pybricksdev` он же используется для маркеров даталога.
 - `0x02 WRITE_APP_DATA` — структурированные данные приложения, «не для терминала». В старых версиях это `pybricks.tools.AppData`, начиная с Pybricks 4.x — `pybricks.messaging.AppData` с методами `write_bytes()`, `get_bytes()`, `configure()`, `close()`.
 
-Важно: **метода `write_json()` в официальном API нет**. Если в программе он есть — это пользовательская обёртка; based-pad-betaV3.06 всё равно принимает данные, если они дошли до `WRITE_APP_DATA` или stdout. Официальный эквивалент:
+Важно: **метода `write_json()` в официальном API нет**. Если в программе он есть — это пользовательская обёртка; based-pad-betaV3.09 всё равно принимает данные, если они дошли до `WRITE_APP_DATA` или stdout. Официальный эквивалент:
 
 ```python
 from pybricks.messaging import AppData
@@ -104,7 +104,7 @@ app = AppData([(0, 64)])
 app.write_bytes(dumps({"speed": 120, "pitch": 2.5}).encode())
 ```
 
-Есть ещё событие `0x03 WRITE_TELEMETRY`, но в протоколе оно помечено как нестабильное и сейчас не используется Pybricks Code — поэтому based-pad-betaV3.06 его не применяет.
+Есть ещё событие `0x03 WRITE_TELEMETRY`, но в протоколе оно помечено как нестабильное и сейчас не используется Pybricks Code — поэтому based-pad-betaV3.09 его не применяет.
 
 **Батарея:** живая передача по BLE/USB держит радио и программу активными, поэтому расход выше, чем при локальном логировании (`DataLog`). Официальных цифр по мА/мВт нет; влияют частота отправки и объём сообщений. Практика: снижать частоту, выключать поток, когда данные не нужны, по возможности использовать USB и не злоупотреблять `print()`. Измерить ток можно через `hub.battery.current()`.
 
@@ -112,7 +112,7 @@ app.write_bytes(dumps({"speed": 120, "pitch": 2.5}).encode())
 
 ## Изображения и товарные знаки
 
-В приложении используются **свои схематичные SVG-контуры хабов**, а не официальные изображения или логотипы из `@pybricks/images`. Названия LEGO, MINDSTORMS, BOOST, SPIKE, TECHNIC и Pybricks применяются только для описания совместимости. В интерфейсе есть дисклеймер о том, что based-pad-betaV3.06 не связан с LEGO Group и проектом Pybricks.
+В приложении используются **свои схематичные SVG-контуры хабов**, а не официальные изображения или логотипы из `@pybricks/images`. Названия LEGO, MINDSTORMS, BOOST, SPIKE, TECHNIC и Pybricks применяются только для описания совместимости. В интерфейсе есть дисклеймер о том, что based-pad-betaV3.09 не связан с LEGO Group и проектом Pybricks.
 
 ## Структура
 

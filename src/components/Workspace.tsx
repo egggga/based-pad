@@ -185,10 +185,6 @@ export default function Workspace({
       onLog(t.logNoHubSyntax);
       return;
     }
-    if (hubDetails && !hubDetails.hasRepl) {
-      onLog(t.replUnsupported);
-      return;
-    }
     onLog(t.logRun(active.name));
     try {
       await onCompileCode(active.content);
@@ -245,7 +241,7 @@ export default function Workspace({
         </button>
 
         <div className="header-identity">
-          <h1>based-pad-betaV3.06</h1>
+          <h1>based-pad-betaV3.09</h1>
           <span className="header-subtitle">{t.programming}</span>
         </div>
 
@@ -294,7 +290,7 @@ export default function Workspace({
             <button
               className="btn btn-green btn-sm"
               onClick={() => void handleRun()}
-              disabled={!connected || !active || (!!hubDetails && !hubDetails.hasRepl)}
+              disabled={!connected || !active}
               title={
                 connected && hubDetails && !hubDetails.hasRepl
                   ? t.runTooltipNoRepl

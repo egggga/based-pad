@@ -1142,16 +1142,9 @@ async fn write_program_meta(
         .map_err(|err| format!("Не удалось записать метаданные программы: {err}"))
 }
 
-/// Загружает `.mpy` в оперативную память хаба и запускает его.
-/// Файл не сохраняется во flash: после перезагрузки программы не будет.
-#[tauri::command]
-pub async fn run_mpy_file(
-    path: String,
-    state: State<'_, HubState>,
-) -> Result<MpyRunResult, String> {
-    let (name, bytes) = load_mpy(&path)?;
-    let info = inspect_mpy_bytes(&bytes)?;
-    let peripheral = connected_peripheral(&state)?;
+async fn run_mpy_bytes(bytes: &[u8], name: &str, state: &HubState) -> Result<MpyRunResult, String> {
+    let info = inspect_mpy_bytes(bytes)?;
+    let peripheral = connected_peripheral(state)?;
     let protocol = *lock(&state.protocol)?;
     if protocol < (1, 2) {
         return Err("Загрузка .mpy требует Pybricks Profile 1.2 или новее".to_string());
@@ -1225,6 +1218,29 @@ pub async fn run_mpy_file(
         ),
         info,
     })
+}
+
+/// Загружает `.mpy` в оперативную память хаба и запускает его.
+/// Файл не сохраняется во flash: после перезагрузки программы не будет.
+#[tauri::command]
+pub async fn run_mpy_file(
+    path: String,
+    state: State<'_, HubState>,
+) -> Result<MpyRunResult, String> {
+    let (name, bytes) = load_mpy(&path)?;
+    run_mpy_bytes(&bytes, &name, &state).await
+}
+
+/// Компилирует Python в `.mpy` (mpy-cross v6) и запускает из RAM.
+/// Используется для хабов без REPL, например BOOST Move Hub.
+#[tauri::command]
+pub async fn run_python_code(
+    app: tauri::AppHandle,
+    code: String,
+    state: State<'_, HubState>,
+) -> Result<MpyRunResult, String> {
+    let bytes = crate::compile::compile_to_mpy(&app, &code)?;
+    run_mpy_bytes(&bytes, "main.mpy", &state).await
 }
 
 #[tauri::command]

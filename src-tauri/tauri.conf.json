@@ -1,8 +1,8 @@
 {
   "$schema": "https://raw.githubusercontent.com/tauri-apps/tauri/dev/crates/tauri-utils/schema.json",
-  "productName": "based-pad-betaV3.06",
-  "version": "3.0.8",
-  "mainBinaryName": "based-pad-betaV3.06",
+  "productName": "based-pad-betaV3.09",
+  "version": "3.0.9",
+  "mainBinaryName": "based-pad-betaV3.09",
   "identifier": "com.basedpad.app",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -15,7 +15,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "based-pad-betaV3.06",
+        "title": "based-pad-betaV3.09",
         "width": 1280,
         "height": 860,
         "resizable": true,
@@ -31,7 +31,8 @@
     "targets": "all",
     "resources": {
       "resources/firmware/*": "firmware/",
-      "resources/firmware/extra/*": "firmware/extra/"
+      "resources/firmware/extra/*": "firmware/extra/",
+      "resources/tools/*": "tools/"
     },
     "macOS": {
       "infoPlist": "Info.plist"

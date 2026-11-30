@@ -27,6 +27,7 @@ pub fn run() {
             hub::upload_code,
             hub::inspect_mpy_file,
             hub::run_mpy_file,
+            hub::run_python_code,
             hub::stop_program,
             hub::get_telemetry,
             hub::repl_command,

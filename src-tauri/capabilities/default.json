@@ -2,7 +2,7 @@
   "id": "main",
   "name": "main",
   "identifier": "main",
-  "description": "Main capability for based-pad-betaV3.06",
+  "description": "Main capability for based-pad-betaV3.09",
   "windows": ["main"],
   "permissions": [
     "core:default",

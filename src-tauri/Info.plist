@@ -3,8 +3,8 @@
 <plist version="1.0">
 <dict>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>based-pad-betaV3.06 использует Bluetooth для поиска и подключения хабов Pybricks.</string>
+	<string>based-pad-betaV3.09 использует Bluetooth для поиска и подключения хабов Pybricks.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
-	<string>based-pad-betaV3.06 использует Bluetooth для поиска и подключения хабов Pybricks.</string>
+	<string>based-pad-betaV3.09 использует Bluetooth для поиска и подключения хабов Pybricks.</string>
 </dict>
 </plist>

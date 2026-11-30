@@ -117,6 +117,8 @@ export const api = {
 
   runMpyFile: (path: string) => invoke<MpyRunResult>('run_mpy_file', { path }),
 
+  runPythonCode: (code: string) => invoke<MpyRunResult>('run_python_code', { code }),
+
   stopProgram: () => invoke<string>('stop_program'),
 
   getTelemetry: () => invoke<Record<string, unknown> | null>('get_telemetry'),
